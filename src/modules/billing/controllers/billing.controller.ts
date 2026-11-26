@@ -110,6 +110,7 @@ function toPlanAuditState(plan: PricingPlanReadModel): Record<string, unknown> {
         price: plan.price,
         isActive: plan.is_active ?? true,
         commissionPercent: plan.commission_percent ?? null,
+        maxTeamMembers: plan.max_team_members ?? 0,
         archivedAt: plan.deletedAt ? plan.deletedAt.toISOString() : null,
     };
 }

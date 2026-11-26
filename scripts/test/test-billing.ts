@@ -45,6 +45,7 @@ import {
 import { buildPlanFilter } from '../../src/modules/billing/repositories/pricing-plan.read.repository';
 import { buildSubscriptionFilter } from '../../src/modules/billing/repositories/subscriber-plan.read.repository';
 import { toPlanDto, toSubscriptionDto, ownerKey } from '../../src/modules/billing/read-models/billing.dto';
+import { toPlatformPlanBody } from '../../src/modules/billing/gateways/billing.gateway';
 import { AUDIT_CATALOG, auditSpec, isAuditAction } from '../../src/modules/audit/domain/audit.catalog';
 import { subjectClassOf } from '../../src/modules/audit/domain/audit-subject';
 import { isPermissionName, permissionSpec } from '../../src/modules/authorization/domain/permission.catalog';
@@ -713,6 +714,62 @@ t.assert('the three plan actions target a plan, which is a platform record', () 
 
 t.assert('create and update are two actions, so a feed distinguishes them', () =>
     auditSpec('billing.plans.create').summary !== auditSpec('billing.plans.update').summary);
+
+// ─────────────────────────────────────────────────────────────────────────────
+t.section('7. maxTeamMembers — staff seats (TEAM-ACCOUNTS-PLAN WP-3)');
+
+/**
+ * ⚠ The one limit with no "unlimited": `0` means no staff and `null` is refused. Every other
+ * limit in this block is `nullable()`, so a copy-paste of its neighbour would accept a value
+ * jovi-mall's validator then refuses (or, worse, a client would render null as "unlimited").
+ */
+t.assert('create and update both accept maxTeamMembers (the .strict() bodies know it)', () =>
+    CreatePlanSchema.safeParse({ ...validPlan, maxTeamMembers: 10 }).success
+    && CreatePlanSchema.safeParse({ ...validPlan, maxTeamMembers: 0 }).success
+    && UpdatePlanSchema.safeParse({ maxTeamMembers: 50 }).success);
+
+t.assert('…and refuse null, a negative, and a fraction', () =>
+    !CreatePlanSchema.safeParse({ ...validPlan, maxTeamMembers: null }).success
+    && !UpdatePlanSchema.safeParse({ maxTeamMembers: null }).success
+    && !UpdatePlanSchema.safeParse({ maxTeamMembers: -1 }).success
+    && !UpdatePlanSchema.safeParse({ maxTeamMembers: 2.5 }).success);
+
+t.assert('the gateway maps maxTeamMembers → max_team_members, keeps 0, and omits it when absent', () => {
+    const set = toPlatformPlanBody({ maxTeamMembers: 10 });
+    const zero = toPlatformPlanBody({ maxTeamMembers: 0 });
+    const absent = toPlatformPlanBody({ price: 1 });
+    return set.max_team_members === 10 && zero.max_team_members === 0 && !('max_team_members' in absent);
+});
+
+t.assert('the projection includes max_team_members — a whitelist that forgot it reads every plan as "no staff"', () =>
+    readCode(...PLAN_REPO).includes('max_team_members: 1'));
+
+t.assert('the DTO maps max_team_members → limits.maxTeamMembers, and a legacy row reads 0, never null', () => {
+    const legacy = toPlanDto(planRow).limits;
+    const agency = toPlanDto({ ...planRow, role: 'agency', max_team_members: 10 } as typeof planRow).limits;
+    return legacy.maxTeamMembers === 0 && agency.maxTeamMembers === 10;
+});
+
+t.assert('the plan audit before/after both carry maxTeamMembers (an in-place edit re-tiers staff)', () => {
+    const gateway = readCode(...BILLING_GATEWAY);
+    const controller = readCode(...BILLING_CONTROLLER);
+    const afterKeys = gateway.slice(gateway.indexOf('function planState'), gateway.indexOf('function subscriptionState'));
+    const beforeKeys = controller.slice(controller.indexOf('function toPlanAuditState'));
+    return afterKeys.includes('maxTeamMembers:') && beforeKeys.includes('maxTeamMembers:');
+});
+
+t.assert('jovi-mall accepts the same field on its admin plan validator, non-nullable', () => {
+    const jovi = read(JOVI, 'modules', 'billing', 'validators', 'billing.validators.ts');
+    const line = jovi.split('\n').find((l) => l.includes('max_team_members:')) ?? '';
+    return line.includes('z.number().int().min(0)') && !line.includes('nullable');
+});
+
+/**
+ * R5-1: putting Agency Growth on sale is an `isActive` edit on the existing PATCH — no code.
+ */
+t.assert('activating a plan is an ordinary edit: isActive is on the update body', () =>
+    UpdatePlanSchema.safeParse({ isActive: true }).success
+    && UpdatePlanSchema.safeParse({ isActive: true, maxTeamMembers: 10 }).success);
 
 // `no billing row is left in the legacy endpoint map` stood here. Phase 5 Part D deleted the
 // map, so the check would now pass by having nothing to read. The surviving fact — the map is

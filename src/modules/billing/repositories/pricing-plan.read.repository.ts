@@ -41,6 +41,8 @@ export interface PricingPlanReadModel extends Document {
     /** Agent plans: the COD pool a KYC-verified agent gets. ⚠ `null` = NO COD, not unlimited. */
     max_cod_pool?: number | null;
     live_tracking_enabled?: boolean;
+    /** Vendor + agency staff seats (TEAM-ACCOUNTS-PLAN WP-3). ⚠ `0` = no staff; never null. */
+    max_team_members?: number;
     is_active?: boolean;
     sort_order?: number;
     /** Soft delete. Set means archived; existing subscribers keep running on it. */
@@ -76,6 +78,7 @@ const PLAN_PROJECTION = {
     max_unterminated_shipments: 1,
     max_cod_pool: 1,
     live_tracking_enabled: 1,
+    max_team_members: 1,
     is_active: 1,
     sort_order: 1,
     deletedAt: 1,
