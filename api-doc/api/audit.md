@@ -447,7 +447,7 @@ in the permission catalogue record no action of their own (`permissions`, `syste
 | `agencies.cod.unrestrict` | `agency` | delegated | `agencies.cod.restrict` | Switched cash on delivery back on for a delivery agency |
 | `agencies.claims.charge` | `agency` | delegated | `agencies.claims.charge` | Charged a damage claim to a delivery agency for a parcel damaged in delivery |
 
-### `users` (10)
+### `users` (13)
 
 | Action | Target | Transport | Permission | Summary |
 |---|---|---|---|---|
@@ -461,6 +461,12 @@ in the permission catalogue record no action of their own (`permissions`, `syste
 | `users.close.cancel` | `user` | delegated | `users.close` | Withdrew a request asking a user to close one of their roles |
 | `users.cod.restrict` | `user` | delegated | `users.cod.restrict` | Switched cash on delivery off for a customer |
 | `users.cod.unrestrict` | `user` | delegated | `users.cod.restrict` | Switched cash on delivery back on for a customer |
+| `users.team.suspend` | `user` | delegated | `users.team.manage` | Suspended a staff member of a vendor or agency business (2026-11-30) |
+| `users.team.reinstate` | `user` | delegated | `users.team.manage` | Lifted an administrator’s suspension of a business staff member (2026-11-30) |
+| `users.team.remove` | `user` | delegated | `users.team.manage` | Removed a staff member from a vendor or agency business (2026-11-30) |
+
+The three `users.team.*` rows target the staff member's **account** and carry the business as
+`relatedTarget` (`vendor` / `agency`); see [users.md § Team members](users.md#team-members).
 
 ### `vendors` (7)
 

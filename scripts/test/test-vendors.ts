@@ -66,6 +66,19 @@ import { TIER_GRANTS } from '../../src/modules/authorization/domain/tier-grants'
 import { isSensitive } from '../../src/modules/authorization/domain/permission.types';
 import { PLATFORM_COLLECTIONS } from '../../src/infra/platform/platform-collections';
 import { routeManifest } from '../../src/api/route-manifest';
+import {
+    PRESET_LABELS,
+    TEAM_PANEL_LIMIT,
+    TeamMemberReadModel,
+    countSeats,
+    customRoleIdsOf,
+    isInvitationLive,
+    seatFilters,
+    toTeamBlock,
+    toTeamMemberDto,
+} from '../../src/modules/team/read-models/team.dto';
+import { TEAM_MEMBER_PROJECTION } from '../../src/modules/team/repositories/team.read.repository';
+import { ObjectId } from 'mongodb';
 // Importing the router registers its eleven routes into the manifest — the same source
 // the boot assertion reads, so §8 checks what Express will actually serve.
 import '../../src/modules/vendors/routes/vendor.routes';
@@ -978,5 +991,133 @@ t.assert('the detail reports the terms through the default-applying reader', () 
     readCode(MODULE, 'controllers', 'vendor.controller.ts').includes('deliveryTerms: vendorDeliveryTermsOf(vendorSettings?.delivery_terms)'));
 t.assert('no admin write of delivery terms exists — the settings PATCH does not accept them', () =>
     throws(() => UpdateVendorSettingsSchema.parse({ deliveryTerms: { mode: 'never' } })));
+
+// ─────────────────────────────────────────────────────────────────────────────
+t.section('The team block (jovi-mall TEAM-ACCOUNTS-PLAN WP-12) — read direct');
+
+const NOW = new Date('2026-11-30T12:00:00.000Z');
+const LATER = new Date('2026-12-05T12:00:00.000Z');
+const EARLIER = new Date('2026-11-20T12:00:00.000Z');
+const VENDOR_OID = new ObjectId('65f0000000000000000000a1');
+const CUSTOM_ROLE = new ObjectId('65f0000000000000000000a9');
+
+function teamRow(id: string, extra: Partial<TeamMemberReadModel>): TeamMemberReadModel {
+    return {
+        _id: new ObjectId(id),
+        business_type: 'vendor',
+        business_id: VENDOR_OID,
+        user_id: new ObjectId(),
+        status: 'active',
+        is_member: true,
+        roles: [{ kind: 'preset', key: 'order_handler' }],
+        scope: { all: false, locations: [{}, {}], include_unlocated: true },
+        display_name: 'Ola Order',
+        joined_at: new Date('2026-11-01T08:00:00.000Z'),
+        ...extra,
+    };
+}
+const ACTIVE = teamRow('65f0000000000000000000b1', {});
+const SUSPENDED = teamRow('65f0000000000000000000b2', {
+    status: 'suspended', suspended_reason: 'admin', suspended_at: NOW, suspended_by_source: 'admin', suspended_by_name: 'Ada Admin',
+    roles: [{ kind: 'custom', role_id: CUSTOM_ROLE }],
+});
+const LIVE_INVITE = teamRow('65f0000000000000000000b3', {
+    status: 'invited', is_member: undefined, user_id: null, joined_at: null, display_name: null,
+    invite: { channel: 'whatsapp', expires_at: LATER },
+});
+const EXPIRED_INVITE = teamRow('65f0000000000000000000b4', {
+    status: 'invited', is_member: undefined, user_id: null, joined_at: null, display_name: null,
+    invite: { channel: 'email', expires_at: EARLIER },
+});
+
+t.assert('seats = members holding a seat (active + suspended) + LIVE invitations; an expired one counts nothing', () => {
+    const seats = countSeats([ACTIVE, SUSPENDED, LIVE_INVITE, EXPIRED_INVITE], NOW);
+    return seats.members === 2 && seats.pendingInvites === 1 && seats.used === 3;
+});
+t.assert('the lazy expiry is exclusive at expires_at, like jovi-mall', () =>
+    !isInvitationLive({ status: 'invited', invite: { expires_at: NOW } }, NOW)
+    && isInvitationLive({ status: 'invited', invite: { expires_at: new Date(NOW.getTime() + 1) } }, NOW)
+    && !isInvitationLive({ status: 'active', invite: { expires_at: LATER } }, NOW));
+t.assert('the Mongo seat filters are jovi-mall\'s countSeats: is_member:true, and invited with expires_at > now', () => {
+    const f = seatFilters('vendor', VENDOR_OID, NOW);
+    return f.members.is_member === true && f.members.business_type === 'vendor'
+        && f.pendingInvites.status === 'invited' && (f.pendingInvites['invite.expires_at'] as { $gt: Date }).$gt === NOW;
+});
+t.assert('...and jovi-mall still counts seats that way (team-member.repository.ts)', () => {
+    const jovi = read(JOVI, 'modules', 'team', 'repositories', 'team-member.repository.ts');
+    return jovi.includes("{ status: 'invited', 'invite.expires_at': { $gt: now } }") && jovi.includes('is_member: true }');
+});
+
+t.assert('⛔ the projection never names the invitation credential nor the invited address', () =>
+    !('invite.token_hash' in TEAM_MEMBER_PROJECTION) && !('invite' in TEAM_MEMBER_PROJECTION)
+    && !('invite.address' in TEAM_MEMBER_PROJECTION)
+    && TEAM_MEMBER_PROJECTION['invite.channel'] === 1 && TEAM_MEMBER_PROJECTION['invite.expires_at'] === 1);
+t.assert('⛔ ...and no team source in this service mentions token_hash outside a comment', () =>
+    !/token_hash/.test(readCode(SRC, 'modules', 'team', 'repositories', 'team.read.repository.ts'))
+    && !/token_hash/.test(readCode(SRC, 'modules', 'team', 'read-models', 'team.dto.ts')));
+
+const customNames = new Map([[CUSTOM_ROLE.toString(), 'Night shift']]);
+const activeDto = toTeamMemberDto(ACTIVE, customNames, NOW);
+const suspendedDto = toTeamMemberDto(SUSPENDED, customNames, NOW);
+const inviteDto = toTeamMemberDto(LIVE_INVITE, customNames, NOW);
+t.assert('a member: id, displayName, status, role LABELS, scopeSummary, joinedAt', () =>
+    activeDto.id === '65f0000000000000000000b1' && activeDto.displayName === 'Ola Order' && activeDto.status === 'active'
+    && activeDto.roles.join('|') === 'Order handler'
+    && activeDto.scopeSummary.all === false && activeDto.scopeSummary.locations === 2 && activeDto.scopeSummary.includeUnlocated === true
+    && activeDto.joinedAt === '2026-11-01T08:00:00.000Z' && activeDto.invite === null && activeDto.invitationLive === null);
+t.assert('suspendedReason (and who) appear ONLY while suspended', () =>
+    !('suspendedReason' in activeDto) && !('suspension' in activeDto)
+    && suspendedDto.suspendedReason === 'admin' && suspendedDto.suspension?.bySource === 'admin'
+    && suspendedDto.suspension.byName === 'Ada Admin' && suspendedDto.roles.join('|') === 'Night shift');
+t.assert('an invitation: live flag, channel and expiry — and NO address key anywhere in the DTO', () =>
+    inviteDto.invitationLive === true && inviteDto.invite?.channel === 'whatsapp'
+    && inviteDto.invite.expiresAt === LATER.toISOString()
+    && !/address|token/i.test(JSON.stringify(Object.keys(inviteDto))) && !('address' in (inviteDto.invite ?? {})));
+t.assert('an unknown custom role id is dropped, an unknown preset key falls back to the key', () =>
+    toTeamMemberDto(teamRow('65f0000000000000000000b5', {
+        roles: [{ kind: 'custom', role_id: new ObjectId() }, { kind: 'preset', key: 'night_owl' }],
+    }), new Map(), NOW).roles.join('|') === 'night_owl');
+t.assert('customRoleIdsOf de-duplicates across rows', () =>
+    customRoleIdsOf([SUSPENDED, SUSPENDED, ACTIVE]).length === 1);
+
+const block = toTeamBlock({
+    rows: [ACTIVE, SUSPENDED, LIVE_INVITE], customNames, seats: { used: 3, pendingInvites: 1 },
+    plan: { code: 'starter', maxTeamMembers: 3 }, now: NOW,
+});
+t.assert('the block: seatsUsed, pendingInvites, seatLimit from the plan, planCode, members', () =>
+    block.seatsUsed === 3 && block.pendingInvites === 1 && block.seatLimit === 3 && block.planCode === 'starter'
+    && block.members.length === 3 && block.truncated === false);
+t.assert('no active plan → seatLimit null (never a guess); a plan without the field → 0', () =>
+    toTeamBlock({ rows: [], customNames, seats: { used: 0, pendingInvites: 0 }, plan: null, now: NOW }).seatLimit === null
+    && toTeamBlock({ rows: [], customNames, seats: { used: 0, pendingInvites: 0 }, plan: { code: 'x', maxTeamMembers: null }, now: NOW }).seatLimit === 0);
+t.assert(`a roster longer than ${TEAM_PANEL_LIMIT} is cut and says so`, () => {
+    const many = Array.from({ length: TEAM_PANEL_LIMIT + 1 }, () => ACTIVE);
+    const cut = toTeamBlock({ rows: many, customNames, seats: { used: 1, pendingInvites: 0 }, plan: null, now: NOW });
+    return cut.members.length === TEAM_PANEL_LIMIT && cut.truncated === true;
+});
+t.assert('the limit is read from the ACTIVE subscription without creating one (findActiveForOwner, max_team_members ?? 0)', () => {
+    const code = readCode(SRC, 'modules', 'team', 'repositories', 'team.read.repository.ts');
+    return code.includes('subscriptions.findActiveForOwner(businessType, businessId)')
+        && code.includes('plan.max_team_members ?? 0') && !/getActivePlan\(/.test(code);
+});
+
+/** The preset labels are a restated copy of jovi-mall's `en` labels; this is the drift check. */
+t.assert('every preset key + English label matches jovi-mall team-presets.ts, both business types', () => {
+    const jovi = read(JOVI, 'modules', 'team', 'domain', 'team-presets.ts');
+    const pairs = [...jovi.matchAll(/key:\s*'([a-z_]+)'[\s\S]*?en:\s*'([^']+)'/g)].map((m) => `${m[1]}=${m[2]}`);
+    const mine = [
+        ...Object.entries(PRESET_LABELS.vendor).map(([k, v]) => `${k}=${v}`),
+        ...Object.entries(PRESET_LABELS.agency).map(([k, v]) => `${k}=${v}`),
+    ];
+    return pairs.length === 10 && JSON.stringify(pairs) === JSON.stringify(mine);
+});
+
+t.assert('the vendor detail carries the team block (loadBusinessTeam("vendor", vendorId))', () => {
+    const code = readCode(MODULE, 'controllers', 'vendor.controller.ts');
+    return code.includes("loadBusinessTeam('vendor', vendorId)") && /^\s*team,\s*$/m.test(code);
+});
+t.assert('team_members and team_roles are read-only here, writes through the internal API', () =>
+    PLATFORM_COLLECTIONS.team_members.access === 'read' && PLATFORM_COLLECTIONS.team_members.writes === 'internal-api'
+    && PLATFORM_COLLECTIONS.team_roles.access === 'read' && PLATFORM_COLLECTIONS.team_roles.writes === 'internal-api');
 
 process.exit(t.finish());

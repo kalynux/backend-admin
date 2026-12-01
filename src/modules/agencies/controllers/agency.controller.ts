@@ -17,6 +17,7 @@ import { toContractEventDto, toRosterEntryDto } from '../read-models/contract.dt
 import { AgencyPoliciesDto, toAgencyPoliciesDto } from '../read-models/agency-policies.dto';
 import { CodRestrictionDto, toCodRestrictionDto } from '../../cod/read-models/cod-restriction.dto';
 import { verificationRecord } from '../../verification/gateways/verification.gateway';
+import { loadBusinessTeam } from '../../team/repositories/team.read.repository';
 /**
  * The contract-history feed names agents, and this is the name-only read of them.
  *
@@ -292,11 +293,13 @@ export class AgencyController {
 
         // One extra indexed count, for the number that makes `policyVersion` legible: how
         // many vendor connections the last bump left waiting for re-approval.
-        const pausedConnections = await vendorConnections.countPausedReapprovalForAgency(
-            req.params.agencyId,
-        );
+        // ...and the team block (TEAM-ACCOUNTS-PLAN WP-12): staff, seats, the plan's staff limit.
+        const [pausedConnections, team] = await Promise.all([
+            vendorConnections.countPausedReapprovalForAgency(req.params.agencyId),
+            loadBusinessTeam('agency', req.params.agencyId),
+        ]);
 
-        sendSuccess(res, toAgencyDetailDto(agency, pausedConnections));
+        sendSuccess(res, { ...toAgencyDetailDto(agency, pausedConnections), team });
     });
 
     /**

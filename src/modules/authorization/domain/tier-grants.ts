@@ -442,6 +442,9 @@ const ADMIN: readonly PermissionName[] = union(
         // jovi-mall ADR-A10 (owner decision O-4): tiers 1 + 2, never Support. `destructive`
         // keeps it out of `allInFamily('users')`, so it is named here.
         'users.close',
+        // TEAM-ACCOUNTS-PLAN WP-12: suspend / reinstate / remove a business's staff member.
+        // `destructive` like `users.close` above, for the same reason it is named here.
+        'users.team.manage',
 
         /**
          * Named at Phase 11, when the route that needs it was built.

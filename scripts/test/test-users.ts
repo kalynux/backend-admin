@@ -57,7 +57,19 @@ import {
     liftCodRestriction,
     resetBotMemory,
     restrictCod,
+    requestRoleClosure,
 } from '../../src/modules/users/gateways/user.gateway';
+import {
+    TeamMemberSnapshot,
+    reinstateTeamMember,
+    removeTeamMember,
+    suspendTeamMember,
+} from '../../src/modules/team/gateways/team.gateway';
+import { toTeamMembershipDto } from '../../src/modules/team/read-models/team.dto';
+import { TeamMemberReasonSchema } from '../../src/modules/team/validators/team.validator';
+import { categoryFor } from '../../src/core/errors/error-category';
+import { projectDetails } from '../../src/core/errors/detail-policy';
+import { allInFamily } from '../../src/modules/authorization/domain/tier-grants';
 import { CodRestrictionReport, toCodRestrictionDto } from '../../src/modules/cod/read-models/cod-restriction.dto';
 import { ActorContext } from '../../src/modules/audit/domain/audit-context';
 import { AdminIdentity } from '../../src/modules/admin-identity/domain/admin-identity.types';
@@ -80,6 +92,8 @@ import { routeManifest } from '../../src/api/route-manifest';
 // Importing the router registers its routes into the manifest (nine since the bot-memory
 // reset), the same source the boot assertion reads, so §6 and §7 check what Express will serve.
 import '../../src/modules/users/routes/user.routes';
+// The three team-member verbs (TEAM-ACCOUNTS-PLAN WP-12) — §6c reads them from the manifest.
+import '../../src/modules/team/routes/team.routes';
 
 const t = suite('user management');
 
@@ -665,9 +679,10 @@ t.assert('...unlike role management, which is', () =>
 
 // Three at the user-management phase, five once the two credential sends were catalogued,
 // six since `users.bot_memory.reset` (2026-09-22), eight since role closure's request
-// and cancel (2026-10-04), and ten since the COD restriction and its lift (2026-10-10).
-t.assert('ten user actions are catalogued, and no read among them', () =>
-    USER_AUDIT_ACTIONS.length === 10
+// and cancel (2026-10-04), ten since the COD restriction and its lift (2026-10-10), and thirteen
+// since the team-member suspend / reinstate / remove (TEAM-ACCOUNTS-PLAN WP-12, 2026-11-30).
+t.assert('thirteen user actions are catalogued, and no read among them', () =>
+    USER_AUDIT_ACTIONS.length === 13
     && USER_AUDIT_ACTIONS.every((action) => isAuditAction(action)));
 
 /**
@@ -997,6 +1012,117 @@ t.assert('absent, null and unstamped all read as not restricted', () =>
     && toCodRestrictionDto(null) === null
     && toCodRestrictionDto({}) === null
     && toCodRestrictionDto({ reason: 'stale', restricted_at: null }) === null);
+
+// ─────────────────────────────────────────────────────────────────────────────
+t.section('6c. Team members (TEAM-ACCOUNTS-PLAN WP-12) — routes, permission, body, memberships');
+
+const TEAM_ROUTES = routeManifest().filter((route) => route.fullPath.startsWith('/api/v1/team-members'));
+const teamRoute = (verb: string) => TEAM_ROUTES.find((route) => route.fullPath === `/api/v1/team-members/:memberId/${verb}`);
+
+t.assert('three routes: POST /team-members/:memberId/{suspend,reinstate,remove}, and nothing else', () =>
+    TEAM_ROUTES.length === 3
+    && ['suspend', 'reinstate', 'remove'].every((verb) => teamRoute(verb)?.method === 'post'));
+
+t.assert('each is guarded by users.team.manage alone, and records its OWN audit action', () =>
+    (['suspend', 'reinstate', 'remove'] as const).every((verb) => {
+        const route = teamRoute(verb);
+        return route !== undefined
+            && route.access.kind === 'permission'
+            && route.access.mode === 'all'
+            && route.access.permissions.length === 1
+            && route.access.permissions[0] === 'users.team.manage'
+            && route.audit?.kind === 'records'
+            && route.audit.actions.length === 1
+            && route.audit.actions[0] === `users.team.${verb}`;
+    }));
+
+t.assert('the three actions are catalogued under users.team.manage, target user, delegated', () =>
+    (['suspend', 'reinstate', 'remove'] as const).every((verb) => {
+        const spec = auditSpec(`users.team.${verb}` as never);
+        return spec.permission === 'users.team.manage' && spec.target === 'user' && spec.transport === 'delegated';
+    }));
+
+t.assert('users.team.manage is a destructive users write', () => {
+    const spec = permissionSpec('users.team.manage');
+    return spec.family === 'users' && spec.action === 'write' && spec.destructive === true && isSensitive(spec);
+});
+
+t.assert('tiers 1 and 2 hold it; Support does not', () =>
+    new Set(TIER_GRANTS[1]).has('users.team.manage')
+    && new Set(TIER_GRANTS[2]).has('users.team.manage')
+    && !new Set(TIER_GRANTS[3]).has('users.team.manage'));
+
+t.assert('allInFamily("users") does NOT sweep it in — tier 2 holds it by name', () =>
+    !allInFamily('users').includes('users.team.manage')
+    && readCode(SRC, 'modules', 'authorization', 'domain', 'tier-grants.ts').includes("'users.team.manage',"));
+
+t.assert('the body: { reason } required, trimmed, 3–500, strict', () =>
+    TeamMemberReasonSchema.safeParse({ reason: '  Leaked customer data  ' }).success
+    && (TeamMemberReasonSchema.parse({ reason: '  Leaked customer data  ' }).reason === 'Leaked customer data')
+    && !TeamMemberReasonSchema.safeParse({}).success
+    && !TeamMemberReasonSchema.safeParse({ reason: 'ab' }).success
+    && !TeamMemberReasonSchema.safeParse({ reason: 'x'.repeat(501) }).success
+    && !TeamMemberReasonSchema.safeParse({ reason: 'Valid reason', memberId: '65f0000000000000000000e1' }).success);
+
+t.assert('the body bounds match jovi-mall’s (3 / 500 in team-admin.ts)', () => {
+    const jovi = readFileSync(join(JOVI, 'modules', 'team', 'domain', 'team-admin.ts'), 'utf8');
+    return /ADMIN_TEAM_REASON_MIN = 3;/.test(jovi) && /ADMIN_TEAM_REASON_MAX = 500;/.test(jovi);
+});
+
+t.assert('the gateway posts to jovi-mall’s /team-members/:memberId/<verb> with { reason } only', () => {
+    const gateway = readCode(SRC, 'modules', 'team', 'gateways', 'team.gateway.ts');
+    return gateway.includes('path: `/team-members/${before.memberId}/${verb}`')
+        && gateway.includes('body: { reason }')
+        && gateway.includes('auditedAttempt(');
+});
+
+t.assert('...and jovi-mall serves exactly those three paths behind requireAdminCaller', () => {
+    const routes = readFileSync(join(JOVI, 'modules', 'team', 'routes', 'admin-team.routes.ts'), 'utf8');
+    const mount = readFileSync(join(JOVI, 'api', 'routes', 'internal-admin.routes.ts'), 'utf8');
+    return ['suspend', 'reinstate', 'remove'].every((verb) => routes.includes(`router.post('/:id/${verb}'`))
+        && mount.includes("router.use('/team-members', buildAdminTeamRouter([requireAdminCaller]));");
+});
+
+const MEMBERSHIP_ROW = {
+    _id: new Types.ObjectId('65f0000000000000000000e1'),
+    business_type: 'agency' as const,
+    business_id: new Types.ObjectId('65f0000000000000000000e2'),
+    user_id: new Types.ObjectId('65f0000000000000000000e3'),
+    status: 'suspended' as const,
+    is_member: true as const,
+    roles: [
+        { kind: 'preset' as const, key: 'dispatcher' },
+        { kind: 'custom' as const, role_id: new Types.ObjectId('65f0000000000000000000e4') },
+    ],
+    joined_at: new Date('2026-11-01T08:00:00.000Z'),
+    suspended_reason: 'admin' as const,
+};
+
+t.assert('a membership: business type / id / name, status, role labels, joinedAt, suspendedReason', () => {
+    const dto = toTeamMembershipDto(
+        MEMBERSHIP_ROW,
+        new Map([['65f0000000000000000000e4', 'Night shift']]),
+        new Map([['agency:65f0000000000000000000e2', 'Rapide Express']]),
+    );
+    return dto.memberId === '65f0000000000000000000e1'
+        && dto.businessType === 'agency'
+        && dto.businessId === '65f0000000000000000000e2'
+        && dto.businessName === 'Rapide Express'
+        && dto.status === 'suspended'
+        && dto.roles.join('|') === 'Dispatcher|Night shift'
+        && dto.joinedAt === '2026-11-01T08:00:00.000Z'
+        && dto.suspendedReason === 'admin';
+});
+
+t.assert('...an active one carries no suspendedReason key, and a missing business name is null', () => {
+    const dto = toTeamMembershipDto({ ...MEMBERSHIP_ROW, status: 'active', suspended_reason: null }, new Map(), new Map());
+    return !('suspendedReason' in dto) && dto.businessName === null && dto.roles.join('|') === 'Dispatcher';
+});
+
+t.assert('the user detail carries teamMemberships from the team read repository', () => {
+    const controller = readCode(SRC, 'modules', 'users', 'controllers', 'user.controller.ts');
+    return controller.includes('loadUserMemberships(user._id)') && controller.includes('teamMemberships };');
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // §8 — the gateway DRIVEN, against a stand-in for jovi-mall and a stand-in audit store.
@@ -1549,6 +1675,170 @@ async function runDrivenChecks(): Promise<void> {
 
     t.assert('...and so does a lift — an unrecordable change does not happen in either direction', () =>
         unrecordedLift.result === null && unrecordedLift.thrown !== null && callsWhileLifting === 0);
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // §10 — the team-member verbs (TEAM-ACCOUNTS-PLAN WP-12), through the same stand-ins.
+    // ─────────────────────────────────────────────────────────────────────────
+    t.section('10. Team-member suspend / reinstate / remove, driven through the real gateway');
+
+    const MEMBER: TeamMemberSnapshot = {
+        memberId: '65f0000000000000000000f1',
+        userId: '65f0000000000000000000f2',
+        displayName: 'Dina Dispatcher',
+        businessType: 'agency',
+        businessId: '65f0000000000000000000f3',
+        businessName: 'Rapide Express',
+        status: 'active',
+        suspendedReason: null,
+    };
+    const TEAM_PATH = (verb: string) => `/api/internal/admin/team-members/${MEMBER.memberId}/${verb}`;
+
+    joviReply = {
+        status: 200,
+        body: { success: true, data: { id: MEMBER.memberId, status: 'suspended', suspension: { reason: 'admin', bySource: 'admin', byName: 'Admin Tester' } } },
+    };
+    const suspended = await attemptCod('req-team-suspend', (context) =>
+        suspendTeamMember('Leaked customer addresses', MEMBER, context));
+    const suspendCall = joviRequests[0];
+
+    t.assert('suspend: one POST to /api/internal/admin/team-members/:id/suspend with exactly { reason }', () => {
+        if (joviRequests.length !== 1 || !suspendCall) return false;
+        const body = JSON.parse(suspendCall.body) as Record<string, unknown>;
+        return suspendCall.method === 'POST' && suspendCall.url === TEAM_PATH('suspend')
+            && Object.keys(body).join(',') === 'reason' && body.reason === 'Leaked customer addresses';
+    });
+
+    t.assert('...with the service token and the acting administrator in the headers', () =>
+        suspendCall?.headers['x-service-token'] === STUB_SERVICE_TOKEN
+        && suspendCall.headers['x-actor-id'] === ADMIN_ACTOR.adminId
+        && suspendCall.headers['x-request-id'] === 'req-team-suspend'
+        && suspended.result?.status === 'suspended');
+
+    t.assert('FAIL-CLOSED order: the audit intent commits BEFORE jovi-mall is called', () =>
+        events.join(' → ') === 'audit:intent → jovi-mall:request → audit:outcome');
+
+    t.assert('the intent: users.team.suspend, target the PERSON, the business as related target, member + reason in payload', () => {
+        const row = intentOf();
+        const payload = row?.payload as Record<string, unknown> | null | undefined;
+        return row !== undefined
+            && row.action === 'users.team.suspend'
+            && row.target_type === 'user'
+            && row.target_id === MEMBER.userId
+            && row.target_label === 'Dina Dispatcher'
+            && row.related_target_type === 'agency'
+            && row.related_target_id === MEMBER.businessId
+            && row.delegated === true
+            && row.sensitive === true
+            && payload?.memberId === MEMBER.memberId
+            && payload.businessName === 'Rapide Express'
+            && payload.reason === 'Leaked customer addresses';
+    });
+
+    t.assert('the outcome diff: status active → suspended, suspendedReason null → admin', () => {
+        const row = outcomeOf();
+        const before = row?.before as Record<string, unknown> | null | undefined;
+        const after = row?.after as Record<string, unknown> | null | undefined;
+        return row?.status === 'succeeded' && before?.status === 'active' && before.suspendedReason === null
+            && after?.status === 'suspended' && after.suspendedReason === 'admin';
+    });
+
+    joviReply = { status: 200, body: { success: true, data: { id: MEMBER.memberId, status: 'active', suspension: null } } };
+    await attemptCod('req-team-reinstate', (context) =>
+        reinstateTeamMember('Report was mistaken', { ...MEMBER, status: 'suspended', suspendedReason: 'admin' }, context));
+    t.assert('reinstate posts to …/reinstate and records users.team.reinstate', () =>
+        joviRequests[0]?.url === TEAM_PATH('reinstate') && intentOf()?.action === 'users.team.reinstate');
+
+    joviReply = { status: 200, body: { success: true, data: { id: MEMBER.memberId, status: 'removed', ended: { reason: 'admin_removed' } } } };
+    await attemptCod('req-team-remove', (context) => removeTeamMember('Contract ended', MEMBER, context));
+    t.assert('remove posts to …/remove, records users.team.remove, and the after names admin_removed', () =>
+        joviRequests[0]?.url === TEAM_PATH('remove') && intentOf()?.action === 'users.team.remove'
+        && (outcomeOf()?.after as Record<string, unknown> | null)?.endedReason === 'admin_removed');
+
+    // jovi-mall refuses an OWNER's suspension: the code AND its details must reach the dashboard.
+    joviReply = {
+        status: 409,
+        body: {
+            success: false,
+            requestId: 'stub-request',
+            error: {
+                code: 'TEAM_MEMBER_STATUS_CONFLICT', statusCode: 409, category: 'conflict',
+                message: 'This suspension was not made by an administrator, so it cannot be lifted here',
+                details: { status: 'suspended', suspendedReason: 'owner' },
+            },
+        },
+    };
+    const ownerSuspension = await attemptCod('req-team-409', (context) =>
+        reinstateTeamMember('Trying anyway', { ...MEMBER, status: 'suspended', suspendedReason: 'owner' }, context));
+    const refusalDetails = ownerSuspension.error?.details as Record<string, unknown> | undefined;
+
+    t.assert('reinstating an OWNER suspension: 409 PLATFORM_OPERATION_REJECTED, platformCode TEAM_MEMBER_STATUS_CONFLICT', () =>
+        ownerSuspension.error?.statusCode === 409
+        && ownerSuspension.error.code === ERROR_CODES.PLATFORM_OPERATION_REJECTED
+        && refusalDetails?.platformCode === 'TEAM_MEMBER_STATUS_CONFLICT');
+
+    t.assert('...with jovi-mall’s details (status, suspendedReason) kept, and the row stamped failed', () =>
+        refusalDetails?.status === 'suspended' && refusalDetails.suspendedReason === 'owner'
+        && outcomeOf()?.status === 'failed' && outcomeOf()?.platform_code === 'TEAM_MEMBER_STATUS_CONFLICT');
+
+    joviReply = { status: 200, body: { success: true, data: { id: MEMBER.memberId, status: 'suspended' } } };
+    auditStoreDown = true;
+    const teamUnaudited = await attemptCod('req-team-noaudit', (context) => suspendTeamMember('Leaked customer addresses', MEMBER, context));
+    const callsWithoutAudit = joviRequests.length;
+    auditStoreDown = false;
+
+    t.assert('FAIL-CLOSED: with the audit store down the suspend fails and jovi-mall is NEVER called', () =>
+        teamUnaudited.result === null && teamUnaudited.thrown !== null && callsWithoutAudit === 0);
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // §11 — staff block a role closure (jovi-mall O-21, 4032ca7): the `team_members` BLOCKER
+    // on a 422 ROLE_CLOSURE_BLOCKED, not a 409 (TEAM_MEMBERS_REMAIN is account closure's now).
+    // ─────────────────────────────────────────────────────────────────────────
+    t.section('11. Role closure refused while staff remain — the team_members blocker reaches the screen');
+
+    joviReply = {
+        status: 422,
+        body: {
+            success: false,
+            requestId: 'stub-request',
+            error: {
+                code: 'ROLE_CLOSURE_BLOCKED', statusCode: 422, category: 'business_rule',
+                message: 'This role cannot be closed yet',
+                details: { role: 'agency', blockers: [{ code: 'team_members', count: 3 }] },
+            },
+        },
+    };
+    const staffRemain = await attemptCod('req-closure-team', (context) =>
+        requestRoleClosure(USER_ID, 'agency', 'Owner asked to close the agency', BEFORE, context));
+    const remainDetails = staffRemain.error?.details as Record<string, unknown> | undefined;
+    const blockersOf = (details: Record<string, unknown> | undefined) =>
+        (details?.blockers ?? []) as Array<{ code?: string; count?: number }>;
+
+    t.assert('the closure request reached jovi-mall once, at /users/:userId/roles/agency/closure', () =>
+        joviRequests.length === 1 && joviRequests[0].url === `/api/internal/admin/users/${USER_ID}/roles/agency/closure`);
+
+    t.assert('it answers 422 PLATFORM_OPERATION_REJECTED with details.platformCode ROLE_CLOSURE_BLOCKED', () =>
+        staffRemain.error?.statusCode === 422
+        && staffRemain.error.code === ERROR_CODES.PLATFORM_OPERATION_REJECTED
+        && remainDetails?.platformCode === 'ROLE_CLOSURE_BLOCKED');
+
+    t.assert('...and details.blockers carries { code: team_members, count } through the gateway', () =>
+        remainDetails?.role === 'agency'
+        && blockersOf(remainDetails).some((b) => b.code === 'team_members' && b.count === 3));
+
+    t.assert('...and wi-admin’s own boundary keeps it too: business_rule category, blockers projected', () => {
+        const category = categoryFor(ERROR_CODES.PLATFORM_OPERATION_REJECTED, 422);
+        const projected = projectDetails(category, remainDetails);
+        return category === 'business_rule' && projected?.platformCode === 'ROLE_CLOSURE_BLOCKED'
+            && blockersOf(projected).some((b) => b.code === 'team_members' && b.count === 3);
+    });
+
+    t.assert('...the audit row is users.close.request, stamped failed with that code', () =>
+        intentOf()?.action === 'users.close.request'
+        && outcomeOf()?.status === 'failed' && outcomeOf()?.platform_code === 'ROLE_CLOSURE_BLOCKED');
+
+    t.assert('team_members is a real jovi-mall blocker code (role-closure.types.ts), passed through un-enumerated here', () =>
+        readFileSync(join(JOVI, 'modules', 'role-closure', 'role-closure.types.ts'), 'utf8').includes("'team_members'")
+        && !/team_members['"]/.test(readCode(SRC, 'modules', 'users', 'gateways', 'user.gateway.ts')));
 }
 
 /** §9's actor: an Admin. Support does not hold `users.cod.restrict`. */

@@ -1134,6 +1134,34 @@ export const AUDIT_CATALOG = Object.freeze({
         summary: 'Withdrew a request asking a user to close one of their roles',
     },
     /**
+     * A business's staff member, suspended / reinstated / removed by an administrator
+     * (TEAM-ACCOUNTS-PLAN WP-12). Three names under one permission, as suspend/reinstate.
+     *
+     * The target is the PERSON (`user`, the member's `users._id`) so the act lands in that
+     * account's history beside every other `users.*` row; the business rides as
+     * `related_target_*` (`vendor` / `agency`), and the payload names the member row and the
+     * reason. FAIL-CLOSED like `users.close.request`: the intent row commits before jovi-mall is
+     * called, and a failure to write it is not caught — no audit row, no call.
+     */
+    'users.team.suspend': {
+        permission: 'users.team.manage',
+        target: 'user',
+        transport: 'delegated',
+        summary: 'Suspended a staff member of a vendor or agency business',
+    },
+    'users.team.reinstate': {
+        permission: 'users.team.manage',
+        target: 'user',
+        transport: 'delegated',
+        summary: 'Lifted an administrator’s suspension of a business staff member',
+    },
+    'users.team.remove': {
+        permission: 'users.team.manage',
+        target: 'user',
+        transport: 'delegated',
+        summary: 'Removed a staff member from a vendor or agency business',
+    },
+    /**
      * The customer COD switch (owner decision 2026-10-10). Two acts, one permission, as
      * suspend/reinstate — and for the same reason `users.reinstate` has its own name:
      * lifting CLEARS `customers.cod_restriction` in jovi-mall, so the `unrestrict` row is

@@ -84,6 +84,16 @@ export const PLATFORM_COLLECTIONS = Object.freeze({
         access: 'read', owner: 'jovi-mall', writes: 'internal-api',
         note: 'Role entity; created and mutated by the auth and profile paths',
     },
+    // Team accounts (TEAM-ACCOUNTS-PLAN WP-12). ⚠ `team_members.invite.token_hash` is the
+    // invitation credential's digest — the team read repository's projection never names it.
+    [COLLECTIONS.TEAM_MEMBER]: {
+        access: 'read', owner: 'jovi-mall', writes: 'internal-api',
+        note: 'Every transition is a compare-and-set paired with a history row, a live-map revocation and a seat-freed event in one transaction',
+    },
+    [COLLECTIONS.TEAM_ROLE]: {
+        access: 'read', owner: 'jovi-mall', writes: 'internal-api',
+        note: 'Custom-role contents are validated against jovi-mall’s closed permission catalog, and an edit can revoke live-map access',
+    },
     [COLLECTIONS.VENDOR]: {
         access: 'read', owner: 'jovi-mall', writes: 'internal-api',
         note: 'Suspending one takes its whole catalogue off sale in the same transaction',

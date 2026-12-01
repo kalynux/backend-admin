@@ -298,6 +298,47 @@ operational tally.
 Nothing sensitive is ever returned: `payout_details` and `kyc_details.national_id_number` are
 excluded by the read projection **and** by the DTO naming its own fields.
 
+#### The `team` block (2026-11-30, jovi-mall TEAM-ACCOUNTS-PLAN WP-12)
+
+The vendor's **staff** — people the owner invited into the shop. Read directly from
+`team_members` / `team_roles`; same permission as the rest of the detail (`vendors.read`). The
+three things an administrator can do to one member are on
+[`/team-members/:memberId/*`](users.md#team-members) (`users.team.manage`). Identical on
+[`GET /agencies/:agencyId`](agencies.md).
+
+```jsonc
+"team": {
+  "seatsUsed": 3,          // active + suspended members + invitations not yet expired
+  "pendingInvites": 1,     // of which, live invitations
+  "seatLimit": 3,          // the current plan's max_team_members; null = no active plan
+  "planCode": "seller_starter",
+  "truncated": false,      // true when more than 200 rows (never today: plans stop at 50)
+  "members": [
+    {
+      "id": "6740aa00aa00aa00aa00aa10",
+      "userId": "6740aa00aa00aa00aa00aa12",
+      "displayName": "Ola Order",
+      "status": "suspended",            // invited · active · suspended (removed rows are not listed)
+      "invitationLive": null,           // invited rows: false once expired (it then holds no seat)
+      "roles": ["Order handler"],       // preset English labels, or custom role names
+      "scopeSummary": { "all": false, "locations": 2, "includeUnlocated": true },
+      "joinedAt": "2026-11-01T08:00:00.000Z",
+      "suspendedReason": "admin",       // ONLY while suspended: owner · plan_quota · admin
+      "suspension": { "at": "…", "bySource": "admin", "byName": "Ada Admin" },  // ONLY while suspended
+      "invite": null                    // invited rows: { channel, expiresAt } — never the address
+    }
+  ]
+}
+```
+
+| Field | Notes |
+|---|---|
+| `seatsUsed` | jovi-mall's seat rule exactly: members holding a seat (`active` + `suspended`) **plus** invitations that have not expired. The owner is not counted |
+| `seatLimit` | The `max_team_members` of the business's **active** plan (`0` = no staff allowed). **`null` when there is no active plan at all** — jovi-mall creates the free tier on the owner's next action; this read never does. `seatsUsed > seatLimit` is a real state after a downgrade, until the plan-quota step suspends the newest |
+| `members[].suspendedReason` | Who suspended them. An administrator may **reinstate only `admin`** — offer the button only then |
+| `members[].invite` | Channel and expiry only. ⛔ The invited address and the invitation token's digest are **never** read (the projection does not name them) |
+| `members` order | Members by `joinedAt`, oldest first (they are the ones a downgrade keeps), then pending invitations |
+
 ### Errors
 
 | Status | Code |

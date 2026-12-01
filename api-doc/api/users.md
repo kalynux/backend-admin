@@ -36,6 +36,12 @@ Design record: [`../../docs/ADR-007-USER-MANAGEMENT.md`](../../docs/ADR-007-USER
 | `GET` | `/users/:userId/cod-restriction` | `users.read` | **delegated** | — |
 | `PUT` | `/users/:userId/cod-restriction` | `users.cod.restrict` | **delegated** | ✅ |
 | `POST` | `/users/:userId/cod-restriction/lift` | `users.cod.restrict` | **delegated** | ✅ |
+| `POST` | `/team-members/:memberId/suspend` | `users.team.manage` | **delegated** | ✅ |
+| `POST` | `/team-members/:memberId/reinstate` | `users.team.manage` | **delegated** | ✅ |
+| `POST` | `/team-members/:memberId/remove` | `users.team.manage` | **delegated** | ✅ |
+
+The last three sit on their own mount, `/api/v1/team-members`, and are documented
+[at the end](#team-members) (2026-11-30, jovi-mall TEAM-ACCOUNTS-PLAN WP-12).
 
 Reads go straight to the platform database; every write is executed by jovi-mall. A suspension
 is only meaningful because jovi-mall's auth path refuses a non-active account, and a login
@@ -244,10 +250,38 @@ Every list field, plus `profiles`:
         "verified": null, "kycStatus": null, "createdAt": null,
         "missing": true
       }
+    ],
+    "teamMemberships": [
+      {
+        "memberId": "6740aa00aa00aa00aa00aa10",
+        "businessType": "agency",
+        "businessId": "6740aa00aa00aa00aa00aa11",
+        "businessName": "Rapide Express",
+        "status": "active",
+        "roles": ["Dispatcher"],
+        "joinedAt": "2026-11-20T09:00:00.000Z"
+      }
     ]
   }
 }
 ```
+
+#### The `teamMemberships` array (2026-11-30)
+
+The vendor and agency businesses this person works in **as staff** (jovi-mall team accounts).
+Staff hold no `vendor` / `agency` role, so `profiles` cannot show this. `active` and `suspended`
+seats only; `[]` for almost everyone. Read directly from `team_members`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `memberId` | string | The `team_members` id — what [`/team-members/:memberId/*`](#team-members) takes |
+| `businessType` | `vendor` \| `agency` | |
+| `businessId` | string | The vendor / agency profile id — open it on [`/vendors/:vendorId`](vendors.md) or [`/agencies/:agencyId`](agencies.md) |
+| `businessName` | string \| null | The Store / Magazin name; `null` when the business has none |
+| `status` | `active` \| `suspended` | |
+| `roles` | string[] | Role labels: a preset's English label (`Manager`, `Dispatcher`, …) or a custom role's name |
+| `joinedAt` | ISO \| null | |
+| `suspendedReason` | `owner` \| `plan_quota` \| `admin` | **Present only while suspended** |
 
 #### The `profiles` array
 
@@ -766,7 +800,7 @@ learns it now:
 
 | Status | `details.platformCode` | When |
 |---|---|---|
-| 422 | `ROLE_CLOSURE_BLOCKED` | Live work or money on the role. jovi-mall's `details.blockers` lists them (`[{ code, count, amount?, currency? }]`; codes in jovi-mall `api-doc/me/role-closure.md`). Passed through, never enumerated here. 🆕 2026-10-05: `earnings_clawback_outstanding` (`amount`, `currency`) — the role OWES the platform money back after a refund recovered more than its balances held (REFUND-FLOW-PLAN C-5); it clears through later earnings or a write-off at `POST /money/earnings/clawbacks/:ownerType/:ownerId/write-off` |
+| 422 | `ROLE_CLOSURE_BLOCKED` | Live work or money on the role. jovi-mall's `details.blockers` lists them (`[{ code, count, amount?, currency? }]`; codes in jovi-mall `api-doc/me/role-closure.md`). Passed through, never enumerated here. 🆕 2026-10-05: `earnings_clawback_outstanding` (`amount`, `currency`) — the role OWES the platform money back after a refund recovered more than its balances held (REFUND-FLOW-PLAN C-5); it clears through later earnings or a write-off at `POST /money/earnings/clawbacks/:ownerType/:ownerId/write-off`. 🆕 2026-11-30 (team accounts, O-21): **`team_members`** (`count`) — `vendor` / `agency` only, the business still has **staff** (active, suspended or a live invitation). Point at the business's team panel (`team` on the vendor / agency detail): the owner removes them, or an administrator does with [`POST /team-members/:memberId/remove`](#team-members). jovi-mall re-checks it at the user's confirm (pinned in `test:users` § 11) |
 | 409 | `ROLE_CLOSURE_ALREADY_PENDING` | One is already waiting |
 | 422 | `ROLE_CLOSURE_ROLE_NOT_HELD` | The user does not hold that role |
 | 409 | `ROLE_CLOSED` | That role is already closed |
@@ -926,3 +960,75 @@ user and its customer profile exist, and nothing else.
 Both target the **user** (not the customer profile), so they appear in
 `GET /users/:userId/activity` beside every other act on the account. The row is written
 **before** jovi-mall is called; if it cannot be written, nothing changes.
+
+---
+
+# Team members
+
+**Added 2026-11-30** (jovi-mall TEAM-ACCOUNTS-PLAN WP-12). A vendor or agency owner invites
+**staff** into their business; each staff member is a `team_members` row. An administrator can
+see every business's team (the `team` block on [`GET /vendors/:vendorId`](vendors.md) and
+[`GET /agencies/:agencyId`](agencies.md), and `teamMemberships` on `GET /users/:userId` above), and
+can act on one member with three verbs on their own mount, **`/api/v1/team-members`**:
+
+| Method | Path | Permission | Transport | Audited |
+|---|---|---|---|---|
+| `POST` | `/team-members/:memberId/suspend` | `users.team.manage` | **delegated** | ✅ `users.team.suspend` |
+| `POST` | `/team-members/:memberId/reinstate` | `users.team.manage` | **delegated** | ✅ `users.team.reinstate` |
+| `POST` | `/team-members/:memberId/remove` | `users.team.manage` | **delegated** | ✅ `users.team.remove` |
+
+`users.team.manage` is **destructive** — Developer and Admin, **never Support**. `memberId` is the
+`id` of a `team.members[]` entry (or `teamMemberships[].memberId`).
+
+### Request body (all three, strict)
+
+```json
+{ "reason": "Customer reported this dispatcher sharing delivery addresses" }
+```
+
+`reason` is **required** (trimmed, 3–500). jovi-mall writes it to the member's history, where the
+**business owner reads it** — write it for them.
+
+### What each does
+
+They run jovi-mall's **own owner verbs** with an administrator as the actor, so everything that
+happens when the owner acts happens here too:
+
+| Verb | From | Effect |
+|---|---|---|
+| suspend | `active` | `suspended`, with `suspendedReason: "admin"`. The person loses access to the business on their **next request**; agency staff are cut off the **live map** at once |
+| reinstate | `suspended` **by an administrator** | back to `active`. Must fit the plan's staff limit |
+| remove | `active` or `suspended` | `removed` (`ended.reason: "admin_removed"`). **Final** — coming back takes a new invitation from the owner. The seat comes free, so a member suspended for the plan quota may come back |
+
+⚠ **An administrator lifts only an administrator's suspension.** An owner's suspension is the
+owner's to lift, and a plan-quota one returns when the plan allows it. Read
+`team.members[].suspendedReason` before showing the button: offer *reinstate* only for `admin`.
+
+### Response `200`
+
+The member as the owner's team screen shows it — jovi-mall's answer, passed through:
+`{ id, status, displayName, roles[], roleLabels[], scopeSummary, invite, joinedAt, suspension
+{ at, reason, bySource, byName } | null, ended { at, reason, note } | null, … }`.
+
+### Errors
+
+| Status | Code | `details.platformCode` | When |
+|---|---|---|---|
+| 400 | `VALIDATION_ERROR` | — | Malformed `memberId`, `reason` missing / out of range, or another key |
+| 403 | `AUTHZ_PERMISSION_DENIED` | — | No `users.team.manage` — every Support administrator |
+| 404 | `NOT_FOUND` | — | No such member. Checked here, before any audit row |
+| 409 | `PLATFORM_OPERATION_REJECTED` | `TEAM_MEMBER_STATUS_CONFLICT` | Not in a status the verb starts from. `details.status` is the current one; `details.suspendedReason` too when suspended — **`owner` or `plan_quota` on a reinstate means "not yours to lift"** |
+| 409 | `PLATFORM_OPERATION_REJECTED` | `TEAM_SEAT_LIMIT_REACHED` | Reinstate while the business is over its plan's staff limit — `details.limit`, `details.used` |
+| 500 | `INTERNAL_SERVER_ERROR` | — | The audit trail could not record the attempt. **Nothing changed** — jovi-mall is not called until the audit row exists |
+| 502 / 503 | `SERVICE_DEPENDENCY_UNAVAILABLE` | — | jovi-mall failed or is unreachable. Never retried automatically; re-read first |
+
+### Audit
+
+| Action | Sensitive | Records |
+|---|---|---|
+| `users.team.suspend` | ✅ destructive | Target: the **person** (`user`, the member's account), so it appears in their `GET /users/:userId/activity`. Related target: the `vendor` / `agency`. Payload: `memberId`, `businessType`, `businessId`, `businessName`, `reason`. `before` / `after`: `{ status, suspendedReason }` (`after` adds `endedReason`) |
+| `users.team.reinstate` | ✅ | The same |
+| `users.team.remove` | ✅ | The same; `after.endedReason` is `admin_removed` |
+
+Fail-closed like `users.close.request`: the row commits **before** jovi-mall is called, and if it
+cannot be written nothing changes (pinned in `test:users` § 10).

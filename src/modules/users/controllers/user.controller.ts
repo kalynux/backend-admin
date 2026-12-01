@@ -21,6 +21,8 @@ import {
 } from '../repositories/role-profile.read.repository';
 import { UserReadModel, UserReadRepository } from '../repositories/user.read.repository';
 import { RoleClosureReadRepository, toRoleClosureDto } from '../repositories/role-closure.read.repository';
+import { loadUserMemberships } from '../../team/repositories/team.read.repository';
+import { TeamMembershipDto } from '../../team/read-models/team.dto';
 import {
     LiftUserCodRestrictionBody,
     ListUserActivityQuery,
@@ -85,6 +87,12 @@ interface UserDto {
 interface UserDetailDto extends UserDto {
     /** One entry per role the user holds, in `roles` order. */
     profiles: (RoleProfile | MissingRoleProfile)[];
+    /**
+     * The vendor / agency businesses this person works in AS STAFF (TEAM-ACCOUNTS-PLAN WP-12) —
+     * `active` and `suspended` seats. Staff hold no `vendor` / `agency` role, so `profiles`
+     * cannot show this; `[]` for nearly everyone.
+     */
+    teamMemberships: TeamMembershipDto[];
 }
 
 /**
@@ -272,9 +280,12 @@ export class UserController {
      */
     static get = asyncHandler(async (req: Request, res: Response) => {
         const user = await loadOr404(req.params.userId);
-        const profiles = await findRoleProfiles(user._id, user.roles ?? []);
+        const [profiles, teamMemberships] = await Promise.all([
+            findRoleProfiles(user._id, user.roles ?? []),
+            loadUserMemberships(user._id),
+        ]);
 
-        const detail: UserDetailDto = { ...toUserDto(user), profiles };
+        const detail: UserDetailDto = { ...toUserDto(user), profiles, teamMemberships };
         sendSuccess(res, detail);
     });
 

@@ -390,6 +390,20 @@ The first two are raised **here** on a pre-flight (so a doomed action is never q
 | `REFUND_NOT_ELIGIBLE` | 422 | `business_rule` | **jovi-mall only** (`details.platformCode`). On `POST /refunds`: `details.reason: "billing_full_refund_only"` (`details.required`) — a plan purchase or credit top-up is refunded in full only. This service refuses an `amount` for those first, as a `VALIDATION_ERROR`. |
 | `REFUND_EXTERNAL_PROOF_REQUIRED` | 422 | `business_rule` | **jovi-mall only** (`details.platformCode`). `settle-external` without a proof picture (refused here first as a `VALIDATION_ERROR` on `proofFileId`), **or** with a `proofFileId` that is not a live file in the `refund-proofs` tree (`details.reason: "proof_not_found"`). |
 
+### Team members (jovi-mall TEAM-ACCOUNTS-PLAN WP-12)
+
+All three are **jovi-mall's**, and reach a client as **`details.platformCode` on a
+`PLATFORM_OPERATION_REJECTED`** — never as `error.code`. All are `conflict` / `not_found`, so
+jovi-mall's `details` travel with them. See [users.md § Team members](users.md#team-members).
+Staff blocking a **role closure** are not an error code of their own: they are the
+`team_members` entry of `ROLE_CLOSURE_BLOCKED`'s `details.blockers` (jovi-mall O-21).
+
+| Code | Status | Category | Meaning |
+|---|---|---|---|
+| `TEAM_MEMBER_STATUS_CONFLICT` | 409 | `conflict` | `/team-members/:memberId/*`: the member is not in a status the verb starts from. `details.status`; `details.suspendedReason` when suspended — `owner` / `plan_quota` on a reinstate means the suspension is not an administrator's to lift |
+| `TEAM_SEAT_LIMIT_REACHED` | 409 | `conflict` | A reinstate while the business is over its plan's staff limit. `details.limit`, `details.used` |
+| `TEAM_MEMBER_NOT_FOUND` | 404 | `not_found` | jovi-mall has no such member. This service answers `NOT_FOUND` before it calls; this appears only if the row vanished in between |
+
 ### Delivery network
 
 | Code | Status | Category | Meaning |
