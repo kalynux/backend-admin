@@ -325,7 +325,7 @@ three things an administrator can do to one member are on
       "joinedAt": "2026-11-01T08:00:00.000Z",
       "suspendedReason": "admin",       // ONLY while suspended: owner · plan_quota · admin
       "suspension": { "at": "…", "bySource": "admin", "byName": "Ada Admin" },  // ONLY while suspended
-      "invite": null                    // invited rows: { channel, expiresAt } — never the address
+      "invite": null                    // invited rows: { channel, address, expiresAt }
     }
   ]
 }
@@ -336,7 +336,7 @@ three things an administrator can do to one member are on
 | `seatsUsed` | jovi-mall's seat rule exactly: members holding a seat (`active` + `suspended`) **plus** invitations that have not expired. The owner is not counted |
 | `seatLimit` | The `max_team_members` of the business's **active** plan (`0` = no staff allowed). **`null` when there is no active plan at all** — jovi-mall creates the free tier on the owner's next action; this read never does. `seatsUsed > seatLimit` is a real state after a downgrade, until the plan-quota step suspends the newest |
 | `members[].suspendedReason` | Who suspended them. An administrator may **reinstate only `admin`** — offer the button only then |
-| `members[].invite` | Channel and expiry only. ⛔ The invited address and the invitation token's digest are **never** read (the projection does not name them) |
+| `members[].invite` | Channel, the invited **address** (email or E.164 phone — shown to support since owner decision O-23, 2026-12-01, e.g. "my invite never arrived") and expiry. ⛔ The invitation token's digest is **never** read (the projection does not name it) |
 | `members` order | Members by `joinedAt`, oldest first (they are the ones a downgrade keeps), then pending invitations |
 
 ### Errors

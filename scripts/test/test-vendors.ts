@@ -1023,7 +1023,7 @@ const SUSPENDED = teamRow('65f0000000000000000000b2', {
 });
 const LIVE_INVITE = teamRow('65f0000000000000000000b3', {
     status: 'invited', is_member: undefined, user_id: null, joined_at: null, display_name: null,
-    invite: { channel: 'whatsapp', expires_at: LATER },
+    invite: { channel: 'whatsapp', address: '+237670000001', expires_at: LATER },
 });
 const EXPIRED_INVITE = teamRow('65f0000000000000000000b4', {
     status: 'invited', is_member: undefined, user_id: null, joined_at: null, display_name: null,
@@ -1048,9 +1048,10 @@ t.assert('...and jovi-mall still counts seats that way (team-member.repository.t
     return jovi.includes("{ status: 'invited', 'invite.expires_at': { $gt: now } }") && jovi.includes('is_member: true }');
 });
 
-t.assert('⛔ the projection never names the invitation credential nor the invited address', () =>
+// O-23 (owner, 2026-12-01): support sees the invited ADDRESS; the token digest stays unread.
+t.assert('⛔ the projection never names the invitation credential; it names channel, address and expiry', () =>
     !('invite.token_hash' in TEAM_MEMBER_PROJECTION) && !('invite' in TEAM_MEMBER_PROJECTION)
-    && !('invite.address' in TEAM_MEMBER_PROJECTION)
+    && TEAM_MEMBER_PROJECTION['invite.address'] === 1
     && TEAM_MEMBER_PROJECTION['invite.channel'] === 1 && TEAM_MEMBER_PROJECTION['invite.expires_at'] === 1);
 t.assert('⛔ ...and no team source in this service mentions token_hash outside a comment', () =>
     !/token_hash/.test(readCode(SRC, 'modules', 'team', 'repositories', 'team.read.repository.ts'))
@@ -1069,10 +1070,11 @@ t.assert('suspendedReason (and who) appear ONLY while suspended', () =>
     !('suspendedReason' in activeDto) && !('suspension' in activeDto)
     && suspendedDto.suspendedReason === 'admin' && suspendedDto.suspension?.bySource === 'admin'
     && suspendedDto.suspension.byName === 'Ada Admin' && suspendedDto.roles.join('|') === 'Night shift');
-t.assert('an invitation: live flag, channel and expiry — and NO address key anywhere in the DTO', () =>
+t.assert('an invitation: live flag, channel, the invited address (O-23) and expiry — and no token anywhere', () =>
     inviteDto.invitationLive === true && inviteDto.invite?.channel === 'whatsapp'
+    && inviteDto.invite.address === '+237670000001'
     && inviteDto.invite.expiresAt === LATER.toISOString()
-    && !/address|token/i.test(JSON.stringify(Object.keys(inviteDto))) && !('address' in (inviteDto.invite ?? {})));
+    && !/token/i.test(JSON.stringify(inviteDto)));
 t.assert('an unknown custom role id is dropped, an unknown preset key falls back to the key', () =>
     toTeamMemberDto(teamRow('65f0000000000000000000b5', {
         roles: [{ kind: 'custom', role_id: new ObjectId() }, { kind: 'preset', key: 'night_owl' }],

@@ -27,8 +27,8 @@ export interface TeamMemberReadModel {
     is_member?: true;
     roles?: Array<{ kind: 'preset' | 'custom'; key?: string | null; role_id?: ObjectId | null }>;
     scope?: { all?: boolean; locations?: unknown[]; include_unlocated?: boolean } | null;
-    /** Projected sub-fields only: `channel` and `expires_at` — never `address` or `token_hash`. */
-    invite?: { channel?: string | null; expires_at?: Date | null } | null;
+    /** Projected sub-fields only: `channel`, `address`, `expires_at` — never `token_hash`. */
+    invite?: { channel?: string | null; address?: string | null; expires_at?: Date | null } | null;
     display_name?: string | null;
     joined_at?: Date | null;
     suspended_at?: Date | null;
@@ -140,8 +140,8 @@ export interface TeamMemberDto {
     suspendedReason?: 'owner' | 'plan_quota' | 'admin' | null;
     /** Present only while `suspended`. */
     suspension?: { at: string | null; bySource: string | null; byName: string | null };
-    /** `invited` rows only — the channel and the expiry, never the address. */
-    invite: { channel: string | null; expiresAt: string | null } | null;
+    /** `invited` rows only — the channel, the invited address (O-23) and the expiry. */
+    invite: { channel: string | null; address: string | null; expiresAt: string | null } | null;
 }
 
 export function toTeamMemberDto(row: TeamMemberReadModel, customNames: ReadonlyMap<string, string>, now: Date): TeamMemberDto {
@@ -171,7 +171,7 @@ export function toTeamMemberDto(row: TeamMemberReadModel, customNames: ReadonlyM
               }
             : {}),
         invite: row.status === 'invited'
-            ? { channel: row.invite?.channel ?? null, expiresAt: toIso(row.invite?.expires_at) }
+            ? { channel: row.invite?.channel ?? null, address: row.invite?.address ?? null, expiresAt: toIso(row.invite?.expires_at) }
             : null,
     };
 }

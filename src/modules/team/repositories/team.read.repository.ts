@@ -23,9 +23,10 @@ import {
  * rule of this service (ADR-004 D-2): a roster is a RECORD. The three administrator verbs that
  * change a row are delegated (`gateways/team.gateway.ts`).
  *
- * ⚠ The projection is the lock on the invitation credential. `invite.token_hash` is NOT named,
- * and neither is `invite.address`: dotted sub-field projection keeps exactly `invite.channel`
- * and `invite.expires_at`.
+ * ⚠ The projection is the lock on the invitation credential. `invite.token_hash` is NOT named:
+ * dotted sub-field projection keeps exactly `invite.channel`, `invite.address` and
+ * `invite.expires_at`. The address IS shown to support (owner decision O-23, 2026-12-01 — e.g.
+ * "my invite never arrived"); the token digest never is.
  */
 const MEMBER_PROJECTION = {
     _id: 1,
@@ -37,6 +38,7 @@ const MEMBER_PROJECTION = {
     roles: 1,
     scope: 1,
     'invite.channel': 1,
+    'invite.address': 1,
     'invite.expires_at': 1,
     display_name: 1,
     joined_at: 1,
@@ -50,7 +52,7 @@ const MEMBER_PROJECTION = {
     updated_at: 1,
 } as const;
 
-/** Exported for `test:vendors`: the credential's digest and the invited address are absent. */
+/** Exported for `test:vendors`: the credential's digest is absent (the address is shown, O-23). */
 export const TEAM_MEMBER_PROJECTION: Readonly<Record<string, 1>> = MEMBER_PROJECTION;
 
 type MemberDoc = TeamMemberReadModel & Document;
