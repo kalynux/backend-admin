@@ -240,9 +240,12 @@ async function main(): Promise<number> {
         t.assert('...with only the whitelisted fields', () => {
             // `closedAt` joined the DTO with account closure (jovi-mall ADR-A02), which is
             // this mechanism working: widening the DTO had to be decided here too.
+            // `teamMemberships` joined with team accounts WP-12 (the businesses this person works
+            // in as staff). Its projection names `invite.channel/address/expires_at` and never
+            // `invite.token_hash` — `test:vendors` pins that half (team.read.repository.ts).
             const EXPECTED = [
                 'closedAt', 'createdAt', 'email', 'id', 'phone',
-                'profiles', 'roles', 'status', 'suspension', 'updatedAt',
+                'profiles', 'roles', 'status', 'suspension', 'teamMemberships', 'updatedAt',
             ];
             const keys = Object.keys(detail.body?.data ?? {}).sort();
             if (keys.join(',') === EXPECTED.join(',')) return true;
