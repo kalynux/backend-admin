@@ -434,6 +434,15 @@ Block sign-in on every device.
 re-reads the account on every authenticated request and refuses a non-active one, and its
 refresh rotation refuses too. A live session cannot outlive this call.
 
+**It also locks out the person's STAFF** (team accounts, owner decision O-26). If the user owns a
+vendor or agency, every staff session of that business is refused from its next request with
+`403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "business_unavailable"` ("This business is
+unavailable right now"), and an agency's staff are cut off the live map at once. Nothing is
+written to the staff rows: `POST /users/:userId/restore` brings the whole team back. The staff
+panel (`team` on vendor / agency detail) still shows each member as `active` — their seat is
+fine, their business is not. Say this in the suspend confirmation when the user's `profiles`
+include a vendor or agency.
+
 | | |
 |---|---|
 | **Permission** | `users.suspend` |
