@@ -99,6 +99,12 @@ apiV1.use('/cod', codRoutes);
 import { userRoutes } from '../modules/users/routes/user.routes';
 apiV1.use('/users', userRoutes);
 
+// Vendor / agency staff (jovi-mall TEAM-ACCOUNTS-PLAN WP-12). The rosters are DIRECT reads, on
+// the vendor, agency and user details; suspend / reinstate / remove are DELEGATED — each is a
+// compare-and-set paired with a history row and, for agency staff, a live-map revocation.
+import { teamRoutes } from '../modules/team/routes/team.routes';
+apiV1.use('/team-members', teamRoutes);
+
 // Vendors: the same split as users, taken further. The directory, the detail, the vendor's
 // CATALOGUE and the activity feed are direct reads. The seven writes are delegated,
 // because a vendor suspension is not a status column — it takes their whole catalogue off

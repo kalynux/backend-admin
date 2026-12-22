@@ -1166,6 +1166,27 @@ export const PERMISSION_CATALOG = Object.freeze({
         family: 'users', action: 'write', phase: 6,
         summary: 'Switch cash on delivery off for a customer, or back on — they cannot place a COD order while restricted',
     },
+    /**
+     * Suspend, reinstate or remove one STAFF member of a vendor or agency business — jovi-mall
+     * TEAM-ACCOUNTS-PLAN § WP-12. One permission for the three, three audit actions
+     * (`users.team.suspend` / `.reinstate` / `.remove`), like `users.suspend` and its reinstate.
+     *
+     * ── `destructive`, and therefore named by hand ───────────────────────────────
+     * A removal is final — the person's seat ends, and coming back takes a fresh invitation from
+     * the owner — and either act cuts an agency staff member off the live map at once. That is an
+     * administrator overruling a business owner inside their own business, which is the job of
+     * tiers 1 and 2 and never of Support. The flag keeps it out of `allInFamily('users')`, so it is
+     * named in ADMIN's explicit block beside `users.close`, and the boot assertion refuses it to
+     * Support.
+     *
+     * An administrator lifts only an ADMINISTRATOR's suspension; jovi-mall refuses the owner's
+     * and the plan-quota ones (`409 TEAM_MEMBER_STATUS_CONFLICT`). Reading the team needs no
+     * permission of its own: it is part of the vendor, agency and user details.
+     */
+    'users.team.manage': {
+        family: 'users', action: 'write', phase: 6, destructive: true,
+        summary: 'Suspend, reinstate or remove a staff member of a vendor or agency business',
+    },
 
     // ═══ VENDORS ═══ all five built ═══════════════════════════════════════════
     // ⚠️ None of these is flagged sensitive, and that is load-bearing rather than an

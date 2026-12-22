@@ -55,6 +55,8 @@ import { TIER_GRANTS, allInFamily } from '../../src/modules/authorization/domain
 import { isSensitive } from '../../src/modules/authorization/domain/permission.types';
 import { routeManifest } from '../../src/api/route-manifest';
 import '../../src/modules/agencies/routes/agency.routes';
+import { PRESET_LABELS, toTeamMemberDto } from '../../src/modules/team/read-models/team.dto';
+import { ObjectId } from 'mongodb';
 
 const t = suite('delivery agencies');
 
@@ -785,6 +787,40 @@ t.assert('pricing carries maxFeePerShipment and acceptsCashDeliveryFee', () => {
 t.assert('an agency that never set them reads "no ceiling" and "no cash fee"', () => {
     const dto = toAgencyPoliciesDto({ pricing: {} });
     return dto?.pricing?.maxFeePerShipment === null && dto?.pricing?.acceptsCashDeliveryFee === false;
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+t.section('The team block (jovi-mall TEAM-ACCOUNTS-PLAN WP-12) — the agency side');
+
+t.assert('the agency detail carries the team block beside the paused-connection count', () => {
+    const code = readCode(...AGENCY_CONTROLLER);
+    return code.includes("loadBusinessTeam('agency', req.params.agencyId)")
+        && code.includes('{ ...toAgencyDetailDto(agency, pausedConnections), team }');
+});
+
+t.assert('the agency preset labels: Manager, Dispatcher, Warehouse clerk, Accountant, Support', () =>
+    Object.values(PRESET_LABELS.agency).join('|') === 'Manager|Dispatcher|Warehouse clerk|Accountant|Support'
+    && Object.keys(PRESET_LABELS.agency).join('|') === 'manager|dispatcher|warehouse|accountant|support');
+
+t.assert('an agency dispatcher row reads as "Dispatcher", suspended by the plan quota', () => {
+    const dto = toTeamMemberDto({
+        _id: new ObjectId('65f0000000000000000000c1'),
+        business_type: 'agency',
+        business_id: new ObjectId('65f0000000000000000000c2'),
+        user_id: new ObjectId('65f0000000000000000000c3'),
+        status: 'suspended',
+        is_member: true,
+        roles: [{ kind: 'preset', key: 'dispatcher' }],
+        scope: { all: true, locations: [], include_unlocated: false },
+        suspended_reason: 'plan_quota',
+        suspended_by_source: 'platform',
+    }, new Map(), new Date());
+    return dto.roles.join('|') === 'Dispatcher' && dto.suspendedReason === 'plan_quota' && dto.scopeSummary.all === true;
+});
+
+t.assert('the agency\'s seat limit is the agency plan\'s max_team_members (owner type "agency")', () => {
+    const code = readCode(SRC, 'modules', 'team', 'repositories', 'team.read.repository.ts');
+    return code.includes('planLimitOf(businessType, businessId)') && code.includes("business_type: businessType");
 });
 
 process.exit(t.finish());

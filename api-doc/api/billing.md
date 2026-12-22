@@ -84,7 +84,8 @@ order somebody happened to create them.
         "commissionPercent": 8.5,
         "maxUnterminatedShipments": null,
         "maxCodPool": null,
-        "liveTrackingEnabled": null
+        "liveTrackingEnabled": null,
+        "maxTeamMembers": 10
       },
       "isActive": true,
       "sortOrder": 2,
@@ -101,7 +102,8 @@ order somebody happened to create them.
 |---|---|
 | `termDays` | **`null` = never expires** — every role's free tier |
 | `limits` | Grouped rather than flattened, because at any moment about half are inapplicable to the role. Nested, that reads as "the limits block, partly inapplicable"; flattened beside `price`, it reads as a plan with half its fields missing |
-| `limits.*` | **`null` means unlimited**, the platform's own meaning for these columns |
+| `limits.*` | **`null` means unlimited**, the platform's own meaning for these columns — **except `maxTeamMembers`** |
+| `limits.maxTeamMembers` | **Since 2026-11 (team accounts).** Vendor + agency staff seats: active + suspended team members plus unexpired invitations; the owner is not counted. ⚠ **Always a number, never `null`, and `0` means "no staff"** — there is no "unlimited". A plan row written before the field existed reports `0`. Seeded sellers & agencies 3 / 10 / 50, providers 1 / 3 / 10, agents 0 |
 | `limits.commissionPercent` | **What every future order's split multiplies by.** The reason the plan detail endpoint exists |
 | **`archivedAt`** | The wire name for the soft-delete stamp. `null` on a live plan, **always present** so a client reading `includeArchived=true` can tell the two apart without inferring it from a missing key. "Deleted" is what the column is called and not what it means — the row stays and its subscribers stay on it |
 
@@ -233,6 +235,7 @@ Create a tier.
 | `maxUnterminatedShipments` | integer \| null | Optional. `null` = unlimited |
 | `maxCodPool` | integer \| null | Optional. ⚠ **Dormant since 2026-10-02 — it no longer sets any agent's COD pool** (every verified agent gets the 500 000 default; editing it re-syncs nothing). Historically: **Agent plans** (2026-09-21): the COD pool a KYC-verified agent on this tier may carry, in XAF. ⚠ **`null` = NO COD**, not unlimited, the one limit that fails closed. Values above 5 000 000 are clamped by jovi-mall. Editing it on an existing plan **re-syncs every agent immediately**; no reassignment needed |
 | `liveTrackingEnabled` | boolean | Optional |
+| `maxTeamMembers` | integer | Optional, ≥ 0, **not nullable** (`null` is a `400`). Vendor + agency staff seats; ⚠ `0` = no staff, there is no "unlimited". Omitted on create, jovi-mall's default `0` applies. **Editing it on an existing plan re-tiers every subscriber** within a second (and at the latest on the nightly sweep): over a lowered limit, pending invitations are cancelled newest first, then the newest active staff are suspended (`plan_quota`, never removed); a raised limit brings those suspensions back oldest first. Staff suspended by their owner or an administrator are never touched. Ignored on agent plans |
 | `isActive` | boolean | Optional |
 | `sortOrder` | integer | Optional |
 
@@ -292,6 +295,11 @@ renamed the plan; a `200` that quietly dropped it is how they find out months la
 ```json
 { "commissionPercent": 7.5, "isActive": false }
 ```
+
+**Putting a tier on sale is this call** — `{ "isActive": true }` (for example Agency Growth, seeded
+inactive) — and setting its staff limit is `{ "maxTeamMembers": 10 }`. Neither needs a code change
+(TEAM-ACCOUNTS-PLAN R5-1). Both are recorded on the `billing.plans.update` audit row, whose
+`before`/`after` carry `isActive` and `maxTeamMembers`.
 
 ### Response (200)
 

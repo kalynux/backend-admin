@@ -55,6 +55,11 @@ export const COLLECTIONS = Object.freeze({
   AGENCY_STOCK_LEVEL: 'agency_stock_levels',
   STOCK_ADJUSTMENT_REQUEST: 'stock_adjustment_requests',
   ROLE_CLOSURE_REQUEST: 'role_closure_requests',
+  // Team accounts (TEAM-ACCOUNTS-PLAN WP-12) — read for the team panels on the vendor, agency
+  // and user details. `team_member_events` / `team_activity` / `auth_one_time_codes` are not
+  // copied: nothing here reads them.
+  TEAM_MEMBER: 'team_members',
+  TEAM_ROLE: 'team_roles',
   FILE: 'files',
   FILE_REFERENCE: 'file_references',
   FILE_CLEANUP_AUDIT: 'file_cleanup_audit',

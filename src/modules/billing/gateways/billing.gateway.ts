@@ -119,6 +119,9 @@ function planState(result: PlatformPlan | null): Record<string, unknown> | null 
         price: result.price ?? null,
         isActive: result.is_active ?? null,
         commissionPercent: result.commission_percent ?? null,
+        // TEAM-ACCOUNTS-PLAN WP-3: an in-place edit re-tiers every subscriber's staff, so it
+        // belongs in the diff beside the commission. `0` = no staff (never null).
+        maxTeamMembers: result.max_team_members ?? 0,
         archivedAt: result.deletedAt ?? null,
     };
 }
@@ -141,6 +144,8 @@ export interface PlatformPlan {
     price?: number;
     is_active?: boolean;
     commission_percent?: number | null;
+    /** Staff seats (TEAM-ACCOUNTS-PLAN WP-3). ⚠ `0` = no staff; never null. */
+    max_team_members?: number;
     deletedAt?: string | null;
     [key: string]: unknown;
 }
@@ -163,7 +168,7 @@ export interface PlatformSubscription {
  * would drop `undefined` and get the same answer by accident; doing it here makes the
  * rule visible and lets `test-billing.ts` assert it.
  */
-function toPlatformPlanBody(input: Partial<CreatePlanBody>): Record<string, unknown> {
+export function toPlatformPlanBody(input: Partial<CreatePlanBody>): Record<string, unknown> {
     const body: Record<string, unknown> = {};
     const set = (key: string, value: unknown): void => {
         if (value !== undefined) body[key] = value;
@@ -177,6 +182,7 @@ function toPlatformPlanBody(input: Partial<CreatePlanBody>): Record<string, unkn
     set('term_days', input.termDays);
     set('credit_allowance', input.creditAllowance);
     set('max_active_products', input.maxActiveProducts);
+    set('max_team_members', input.maxTeamMembers);
     set('max_storage_bytes', input.maxStorageBytes);
     set('commission_percent', input.commissionPercent);
     set('max_unterminated_shipments', input.maxUnterminatedShipments);

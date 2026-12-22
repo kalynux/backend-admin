@@ -33,6 +33,7 @@ import { toVendorAgencyConnectionDto } from '../read-models/vendor-agency-connec
 import { VendorReadModel, VendorReadRepository } from '../repositories/vendor.read.repository';
 import { toVendorPoliciesDto } from '../read-models/vendor-policies.dto';
 import { verificationRecord } from '../../verification/gateways/verification.gateway';
+import { loadBusinessTeam } from '../../team/repositories/team.read.repository';
 import {
     ListVendorActivityQuery,
     ListVendorAgenciesQuery,
@@ -342,7 +343,7 @@ export class VendorController {
         const vendor = await vendors.findDetailById(vendorId);
         if (!vendor) throw createAppError(ERROR_CODES.NOT_FOUND, 404, 'Vendor not found');
 
-        const [store, account, vendorSettings, productCounts, orderTally, connectionCounts] =
+        const [store, account, vendorSettings, productCounts, orderTally, connectionCounts, team] =
             await Promise.all([
                 stores.findForVendor(vendorId),
                 // The users module's own repository rather than a second projection of the
@@ -354,6 +355,8 @@ export class VendorController {
                 products.countByStatus(vendorId),
                 orders.tallyForVendor(vendorId),
                 connections.countByStatus(vendorId),
+                // Staff, seats and the plan's staff limit (TEAM-ACCOUNTS-PLAN WP-12).
+                loadBusinessTeam('vendor', vendorId),
             ]);
 
         // Mapped once here rather than three times inside the response literal: the
@@ -506,6 +509,14 @@ export class VendorController {
                 orders: { total: orderTally.total, lastOrderAt: toIso(orderTally.lastOrderAt) },
                 agencyConnections: connectionCounts,
             },
+
+            /**
+             * The vendor's staff (TEAM-ACCOUNTS-PLAN WP-12): `seatsUsed` (members + live
+             * invitations, jovi-mall's seat rule), `seatLimit` (the current plan's
+             * `max_team_members`; `null` = no active plan), and every non-removed row. The
+             * three administrator verbs are on `/api/v1/team-members/:memberId/*`.
+             */
+            team,
         });
     });
 

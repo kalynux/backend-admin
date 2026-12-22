@@ -1,5 +1,7 @@
 # Permissions and administrator levels
 
+⚠ **2026-11-30 (team accounts, jovi-mall TEAM-ACCOUNTS-PLAN WP-12): 160 permissions across 25 families, tier totals 160 / 136 / 56.** One is new, `users.team.manage` (**destructive**, tiers 1 + 2, named in Admin's block beside `users.close`, refused to Support at boot): suspend, reinstate or remove one vendor / agency staff member. Reading a business's team needs nothing new — it is part of the vendor, agency and user details (`vendors.read`, `agencies.read`, `users.read`). No new family, no composite guard, no dual control. Re-derive rather than quoting.
+
 ⚠ **2026-11-07 (merge of service listings onto production, `npm run authz:matrix`): 159 permissions across 25 families, tier totals 159 / 135 / 56.** Six are new in the `catalog` family (`PRODUCTION-READINESS/SERVICE-LISTINGS-PLAN.md` § C-6): `catalog.listings.read`, `catalog.listings.contacts.read` (every view audited before the read), `catalog.listings.review`, `catalog.listings.suspend` and `catalog.listings.reveal-block`, all five held by **every** tier by owner decision (O-12…O-14), and `catalog.listings.reveals.refund` (**financial**, tiers 1 + 2, named in the tier-2 money block). No new family, no dual control. Re-derive rather than quoting.
 
 ⚠ **2026-11-02: 153 permissions across 25 families, tier totals 153 / 129 / 51.** Four are new, in a new `referrals` family ([§ referrals](#referrals), [referrals.md](referrals.md)): `referrals.read` and `referrals.partners.decide` (every tier, Support included, by the owner's decision), `referrals.partners.balance` (**financial**, tiers 1 + 2) and `referrals.settings.write` (**financial**, tier 1 only). Re-derive with `npm run authz:matrix` rather than quoting.
@@ -47,9 +49,9 @@ Design records: [`../../docs/ADR-003-GRANULAR-PERMISSIONS.md`](../../docs/ADR-00
 
 | Level (`tier`) | Label | Holds | Shape of the job |
 |---|---|---|---|
-| **1** | Developer | 159 of 159 | Everything, including the developer tools and every escalation-flagged action |
-| **2** | Admin | 135 of 159 | The operational tier — runs the platform day to day, including the money |
-| **3** | Support | 56 of 159 | Ticket work, **reviewing service listings** (approve, reject, take offline, block a customer on one, seeing the hidden contacts with every view recorded), **reading service bookings and resending their reminder**, **reading the referral program and approving, rejecting, suspending or terminating its partners**, **raising refund requests** for an approver (which holds the seller's earnings), the lookups needed to answer a ticket, sending an account holder their statement, editorial write on articles and bylines, resetting the customer bot's memory of a chat, **moderating reviews** (hide, put back, delete), and **pre-screening** a declared COD handover or a payout request. Nothing destructive except deleting a review (the one named exception), publishing stays a level above, and the two `financial` permissions it holds cannot send money anywhere |
+| **1** | Developer | 160 of 160 | Everything, including the developer tools and every escalation-flagged action |
+| **2** | Admin | 136 of 160 | The operational tier — runs the platform day to day, including the money |
+| **3** | Support | 56 of 160 | Ticket work, **reviewing service listings** (approve, reject, take offline, block a customer on one, seeing the hidden contacts with every view recorded), **reading service bookings and resending their reminder**, **reading the referral program and approving, rejecting, suspending or terminating its partners**, **raising refund requests** for an approver (which holds the seller's earnings), the lookups needed to answer a ticket, sending an account holder their statement, editorial write on articles and bylines, resetting the customer bot's memory of a chat, **moderating reviews** (hide, put back, delete), and **pre-screening** a declared COD handover or a payout request. Nothing destructive except deleting a review (the one named exception), publishing stays a level above, and the two `financial` permissions it holds cannot send money anywhere |
 
 A level is an administrator's **entire** authorization state. `tier` appears on the profile
 returned by `GET /auth/me`.
@@ -207,7 +209,7 @@ record were one decision, not two. See [ADR-020](../../docs/ADR-020-ADMIN-DATA-D
 ## The matrix
 
 ● granted  ·  not granted  ·  **†** = catalogued policy with **no endpoint built yet**
-(**4** of 159 permissions — down from 27, and the four that remain each have a written reason
+(**4** of 160 permissions — down from 27, and the four that remain each have a written reason
 below. The policy is decided ahead of the surface, deliberately.)
 
 ### `agents`
@@ -451,12 +453,19 @@ size cap still apply to it.
 | `users.bot_memory.reset` | write | ● | ● | ● | — | Reset the customer bot’s conversation memory for one user, so their next chat starts fresh |
 | `users.close` | write | ● | ● | · | destructive | Ask a user to close one of their roles (they must confirm; irreversible once they do) |
 | `users.cod.restrict` | write | ● | ● | · | — | Switch cash on delivery off for a customer, or back on — they cannot place a COD order while restricted (2026-10-10) |
+| `users.team.manage` | write | ● | ● | · | destructive | Suspend, reinstate or remove a staff member of a vendor or agency business (2026-11-30) |
 | `users.roles.manage` † | write | ● | · | · | destructive | Add or remove a user’s platform roles |
 
 `users.bot_memory.reset` is the one `users` write Support holds, by the owner's decision
 (2026-09-22). It deletes no order, message record or account data, only what the bot remembers
 of the chat. So the ticket that reports a confused bot can be closed at the level that received
 it. It carries no flag: `destructive` would make the boot check refuse it to Support.
+
+`users.team.manage` (2026-11-30, jovi-mall TEAM-ACCOUNTS-PLAN WP-12) suspends, reinstates or
+removes one staff member of a vendor or agency business — `POST /team-members/:memberId/{suspend,
+reinstate,remove}` ([users.md § Team members](users.md#team-members)). It is **`destructive`** like
+`users.close`, so `allInFamily('users')` leaves it out: it is named in Admin's explicit block and
+the boot check refuses it to Support. An administrator lifts only an administrator's suspension.
 
 `users.cod.restrict` (2026-10-10) switches cash on delivery off for one customer, and back on.
 It is **unflagged, like `users.suspend`**, and reaches Admin the same way, through the family

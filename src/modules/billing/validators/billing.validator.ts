@@ -136,6 +136,14 @@ const PlanFields = z.object({
     termDays: z.number().int().min(1).nullable(),
     creditAllowance: z.number().int().min(0),
     maxActiveProducts: z.number().int().min(0).nullable().optional(),
+    /**
+     * Vendor + agency plans (TEAM-ACCOUNTS-PLAN WP-3): staff seats — members plus unexpired
+     * invitations, owner not counted. ⚠ NOT nullable, unlike every limit around it: `0` means
+     * "no staff" and there is no "unlimited", so `null` is a 400 here rather than a value
+     * jovi-mall would refuse. Editing it in place re-tiers every subscriber on the plan (the
+     * newest staff past a lowered limit are suspended; a raised one brings them back).
+     */
+    maxTeamMembers: z.number().int().min(0).optional(),
     maxStorageBytes: z.number().int().min(0).nullable().optional(),
     /** What every future order's split multiplies by. Vendor plans only, in practice. */
     commissionPercent: z.number().min(0).max(100).nullable().optional(),

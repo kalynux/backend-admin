@@ -74,6 +74,12 @@ export interface PlanDto {
          */
         maxCodPool: number | null;
         liveTrackingEnabled: boolean | null;
+        /**
+         * Vendor + agency plans (TEAM-ACCOUNTS-PLAN WP-3): staff seats. ⚠ Never `null` and
+         * `0` means NO STAFF — the one limit in this block with no "unlimited". A plan row
+         * written before the field existed reports jovi-mall's schema default, 0.
+         */
+        maxTeamMembers: number;
     };
     /** Whether the tier is purchasable. A defined-but-not-yet-sold tier is a real state. */
     isActive: boolean;
@@ -114,6 +120,7 @@ export function toPlanDto(plan: PricingPlanReadModel): PlanDto {
             maxUnterminatedShipments: plan.max_unterminated_shipments ?? null,
             maxCodPool: plan.max_cod_pool ?? null,
             liveTrackingEnabled: plan.live_tracking_enabled ?? null,
+            maxTeamMembers: plan.max_team_members ?? 0,
         },
         // `?? true` and `?? 0` are the schema's own defaults, applied to a legacy row
         // written before the field existed rather than reported as absent.
