@@ -33,19 +33,46 @@ const ACCEPTED: AcceptedAdvisory[] = [
             'Fixed only in zod 4.6.6; this service is on zod 3 and the move is a major upgrade. '
             + 'Mitigated by MAX_BODY_ARRAY_LENGTH in src/core/validation/validate.ts, which refuses '
             + 'an oversized array before Zod runs (a schema .max() does not help on zod 3). '
-            + 'Delete this entry and that guard together when the service moves to zod 4.',
-        expires: '2026-12-31',
+            + 'Delete this entry and that guard together when the service moves to zod 4. '
+            + 'Extended by the owner 2026-12-22 from 2026-12-31, to fall due with the mongoose 9 upgrade.',
+        expires: '2027-03-31',
+    },
+    // mongodb 6.x, reached through mongoose 8 (which pins ~6.20.0). None of the three driver
+    // advisories filed 2026-12 is fixed on that line the way we use it — the SRV one only in
+    // mongodb 7.8.0, i.e. mongoose 9. Accepted by the owner 2026-12-22 until the mongoose 9
+    // upgrade; the expiry is the reminder. Each holds only while its CONDITION holds.
+    {
+        id: 'GHSA-qmhq-mh7j-xr7c',
+        pkg: 'mongodb',
+        reason:
+            'SRV target redirect — applies only to mongodb+srv:// connection strings. Production '
+            + 'MONGO_URI is a plain mongodb:// host list; moving to an Atlas-style +srv URI before the '
+            + 'mongoose 9 upgrade makes this apply.',
+        expires: '2027-03-31',
     },
     {
-        id: 'GHSA-g3hv-75wg-m249',
-        pkg: 'minimatch',
+        id: 'GHSA-77w5-j825-v4qm',
+        pkg: 'mongodb',
         reason:
-            'Reaches production only through exceljs → archiver: minimatch 3.1.5 (glob 7) and 5.1.9 '
-            + '(readdir-glob). Neither copy contains the vulnerable firstPhasePreProcess, and exceljs '
-            + 'never calls archiver.glob() or .directory(), so no pattern reaches them. No exceljs '
-            + 'release moves off these. Do NOT override minimatch to 11: glob 7 crashes on its first '
-            + 'pattern, and npm audit and npm ci both stay clean.',
-        expires: '2026-12-31',
+            'A timed-out write leaves its reply on a pooled connection — applies only when timeoutMS '
+            + '(CSOT) is set; nothing in src/ or the connection string sets it.',
+        expires: '2027-03-31',
+    },
+    {
+        id: 'GHSA-c5cf-gf4q-92vj',
+        pkg: 'mongodb',
+        reason: 'OIDC ENVIRONMENT confusion — applies only to OIDC authentication, which this service never uses.',
+        expires: '2027-03-31',
+    },
+    {
+        id: 'GHSA-2756-j7rr-9464',
+        pkg: 'unzipper',
+        reason:
+            'Zip Slip on extraction — reaches production only through exceljs, which this service uses '
+            + 'to WRITE workbooks (statements xlsx.renderer, writeBuffer) and never to read or unpack '
+            + 'one, so no archive is ever extracted. exceljs 4.4.0 (latest) pins unzipper ^0.10.11; '
+            + 'the fix is 0.12.5. Accepted by the owner 2026-12-22.',
+        expires: '2027-03-31',
     },
 ];
 
