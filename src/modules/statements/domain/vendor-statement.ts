@@ -2,6 +2,7 @@ import { ObjectId } from 'mongodb';
 import {
     AllocationRow,
     CollectionRow,
+    OrderItemRow,
     OrderRow,
     PaymentRow,
     Range,
@@ -296,7 +297,7 @@ export async function vendorStatement(vendorId: string, range: Range): Promise<V
                 listPrice: i.list_price_snapshot ?? null,
                 floorPrice: i.floor_price_snapshot ?? null,
                 finalPrice: i.price,
-                negotiated: i.negotiated_unit_price != null ? 'Yes' : 'No',
+                priceType: linePriceTypeLabel(i),
                 lineTotal: i.price * i.quantity,
                 bargainFee: shares.get(idOf(i._id)) ?? 0,
             });
@@ -307,7 +308,8 @@ export async function vendorStatement(vendorId: string, range: Range): Promise<V
         title: 'Products sold',
         description:
             'Each product on those orders. "Final price" is the unit price the customer actually paid — the negotiated ' +
-            'price when the item was bargained. The bargain fee is 30% of the amount agreed above your floor price.',
+            'price when the item was bargained, or the price they paid last time when a returning customer bought it ' +
+            'again ("Returning-customer price"). The bargain fee is 30% of the amount above your floor price.',
         columns: [
             col.text('order', 'Order', 18),
             col.text('product', 'Product', 28),
@@ -316,7 +318,7 @@ export async function vendorStatement(vendorId: string, range: Range): Promise<V
             col.money('listPrice', 'Listed price'),
             col.money('floorPrice', 'Your floor'),
             col.money('finalPrice', 'Final price'),
-            col.text('negotiated', 'Bargained', 9),
+            col.text('priceType', 'Price type', 24),
             col.money('lineTotal', 'Line total'),
             col.money('bargainFee', 'Bargain fee'),
         ],
@@ -584,6 +586,21 @@ export async function vendorStatement(vendorId: string, range: Range): Promise<V
         notes,
         currency: created[0]?.currency ?? reversals[0]?.currency ?? null,
     };
+}
+
+/**
+ * Where a sold line's price came from, in words — the "Price type" column of "Products sold".
+ *
+ * Replaced a Yes/No "Bargained" column on 2026-12-24, when jovi-mall gained a third source: the
+ * returning-customer price (REPEAT-PURCHASE-PRICE-PLAN D-6), marked by `repeat_of_order_id`. Such
+ * a line is NOT haggled (`negotiated_unit_price` is null), so the old column would have called it
+ * "No" and a vendor could not tell it from a shelf sale. jovi-mall never writes both markers on
+ * one line. A label only: the bargain fee column is unchanged and still measured from the floor.
+ */
+export function linePriceTypeLabel(item: Pick<OrderItemRow, 'negotiated_unit_price' | 'repeat_of_order_id'>): string {
+    if (item.negotiated_unit_price != null) return 'Bargained';
+    if (item.repeat_of_order_id) return 'Returning-customer price';
+    return 'Listed price';
 }
 
 /**

@@ -41,7 +41,7 @@ import {
 import { maskPhone } from '../../src/modules/statements/domain/statement-masking';
 import { formatLocal, toStatementPeriod } from '../../src/modules/statements/domain/statement-period';
 import { StatementDocument } from '../../src/modules/statements/domain/statement.types';
-import { matchRemittance, paymentFor, refundChannelLabel } from '../../src/modules/statements/domain/vendor-statement';
+import { linePriceTypeLabel, matchRemittance, paymentFor, refundChannelLabel } from '../../src/modules/statements/domain/vendor-statement';
 import { reversalLabel, toReversalLines } from '../../src/modules/statements/domain/earnings-reversals';
 import { renderPdf, pdfSafe } from '../../src/modules/statements/render/pdf.renderer';
 import { renderXlsx } from '../../src/modules/statements/render/xlsx.renderer';
@@ -71,6 +71,21 @@ async function main(): Promise<number> {
 
     t.assert('NET_FORMULA is the literal shared with jovi-mall analytics', () =>
         NET_FORMULA === 'net = gross - bargainFee - commission - deliveryFee - codFee');
+
+    // REPEAT-PURCHASE-PRICE-PLAN D-6: a returning-customer line is not haggled, so it must not read
+    // as a shelf sale either — the label is the only place a vendor sees the difference.
+    t.assert('price type: bargained / returning-customer price / listed price', () =>
+        linePriceTypeLabel({ negotiated_unit_price: 70_000, repeat_of_order_id: null }) === 'Bargained'
+        && linePriceTypeLabel({ negotiated_unit_price: null, repeat_of_order_id: new ObjectId() }) === 'Returning-customer price'
+        && linePriceTypeLabel({ negotiated_unit_price: null, repeat_of_order_id: null }) === 'Listed price'
+        && linePriceTypeLabel({}) === 'Listed price');
+    t.assert('the order reader projects items.repeat_of_order_id, and "Products sold" labels from it', () => {
+        const repo = read('repositories/statement.read.repository.ts');
+        const statement = read('domain/vendor-statement.ts');
+        return repo.includes("'items.repeat_of_order_id': 1")
+            && statement.includes('priceType: linePriceTypeLabel(i)')
+            && statement.includes("col.text('priceType', 'Price type'");
+    });
 
     // A prepaid order: gross 10 000, bargain 300, commission 970, net 7 730 → delivery 1 000.
     const prepaid = vendorSaleBreakdown({ sourceType: 'order', gross: 10_000, net: 7_730, commission: 970, bargainFee: 300, deliveryFeeSnapshot: null });

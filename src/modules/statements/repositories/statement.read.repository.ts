@@ -179,6 +179,12 @@ export interface OrderItemRow {
     floor_price_snapshot?: number | null;
     /** Not yet written by jovi-mall (plan Step 1.2); projected now so it appears when it is. */
     list_price_snapshot?: number | null;
+    /**
+     * The earlier order whose unit price this line was sold at — jovi-mall's returning-customer
+     * price (REPEAT-PURCHASE-PRICE-PLAN D-6). Absent/null on every other line and on older orders.
+     * A label only: the bargain fee is still measured from `floor_price_snapshot`.
+     */
+    repeat_of_order_id?: ObjectId | null;
 }
 
 export interface OrderRow extends Document {
@@ -212,6 +218,7 @@ export class StatementOrderRepository extends PlatformReadRepository<OrderRow> {
             'price_breakdown.base': 1, 'price_breakdown.delivery': 1, delivery_payer: 1,
             'items._id': 1, 'items.title': 1, 'items.sku': 1, 'items.quantity': 1, 'items.price': 1,
             'items.negotiated_unit_price': 1, 'items.floor_price_snapshot': 1, 'items.list_price_snapshot': 1,
+            'items.repeat_of_order_id': 1,
             'completion.confirmed_at': 1, 'customer_snapshot.name': 1, 'customer_snapshot.phone': 1,
             created_at: 1,
         });
