@@ -193,8 +193,8 @@ async function main(): Promise<number> {
 
         const db = platformDb();
         const stamp = Date.now();
-        const emailA = `verify-users-${stamp}@example.test`;
-        const emailB = `verify-users-${stamp}-b@example.test`;
+        const emailA = `verify-users-${stamp}@verify.wi-mall.com`;
+        const emailB = `verify-users-${stamp}-b@verify.wi-mall.com`;
         const userId = new ObjectId();
 
         // ⚠ A REAL bcrypt hash, not the sentinel string this used to carry.
